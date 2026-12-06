@@ -1,6 +1,5 @@
 use super::*;
 use crate::infrastructure::windows::OwnedHandle;
-use notify::windows::ReadDirectoryChangesWatcher;
 use std::os::windows::ffi::OsStrExt;
 use windows::core::PCWSTR;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -21,13 +20,13 @@ fn group(
     crossbeam_channel::Receiver<notify::Result<notify::Event>>,
 ) {
     let (events_tx, events_rx) = crossbeam_channel::unbounded();
-    let (completions_tx, completions_rx) = crossbeam_channel::unbounded();
     let handler = Arc::new(Mutex::new(move |event| {
         let _ = events_tx.send(event);
     }));
-    let mut watcher = ReadDirectoryChangesWatcher::create(handler, completions_tx).unwrap();
+    let mut watcher = RecommendedWatcher::new(SharedHandler(handler), notify::Config::default())
+        .unwrap();
     watcher.watch(path, RecursiveMode::NonRecursive).unwrap();
-    let mut native = lifecycle::NativeState::new(watcher, completions_rx);
+    let mut native = lifecycle::NativeState::new(watcher);
     native.paths.insert(path.to_path_buf());
     let control = Arc::new(lifecycle::Control {
         native: parking_lot::Mutex::new(native),

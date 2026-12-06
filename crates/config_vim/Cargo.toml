@@ -1,0 +1,15 @@
+[package]
+name = "mtt-config-vim"
+description = "Polyglot config (CUE/YAML/TOML) loader and Vim modal input engine for MTT File Manager"
+version.workspace = true
+rust-version.workspace = true
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+thiserror = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true

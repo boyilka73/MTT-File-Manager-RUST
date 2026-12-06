@@ -3,7 +3,7 @@ mod lifecycle;
 mod notifications;
 mod retired;
 pub(crate) use lifecycle::is_suspended;
-use notify::{EventHandler, RecursiveMode, Watcher};
+use notify::{Config, EventHandler, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -26,6 +26,23 @@ impl Drop for Group {
     }
 }
 
+/// Adapts the shared `Arc<Mutex<dyn EventHandler>>` to notify's `EventHandler`.
+///
+/// notify implements `EventHandler` for closures and channel senders only, but
+/// every drive group in this module dispatches through one shared handler, so
+/// the indirection has to be spelled out.
+pub(super) struct SharedHandler(pub Arc<Mutex<dyn EventHandler>>);
+
+impl EventHandler for SharedHandler {
+    fn handle_event(&mut self, event: notify::Result<notify::Event>) {
+        match self.0.lock() {
+            Ok(mut handler) => handler.handle_event(event),
+            // A panicking handler must not silence later events for the volume.
+            Err(poisoned) => poisoned.into_inner().handle_event(event),
+        }
+    }
+}
+
 pub struct RemovalAwareWatcher {
     handler: Arc<Mutex<dyn EventHandler>>,
     groups: HashMap<Option<char>, Group>,
@@ -45,11 +62,12 @@ impl RemovalAwareWatcher {
             return Err(notify::Error::generic("Volume monitoring suspended"));
         }
         if !self.groups.contains_key(&letter) {
-            let (tx, rx) = crossbeam_channel::unbounded();
-            let watcher =
-                notify::windows::ReadDirectoryChangesWatcher::create(self.handler.clone(), tx)?;
+            let watcher = RecommendedWatcher::new(
+                SharedHandler(self.handler.clone()),
+                Config::default(),
+            )?;
             let control = Arc::new(lifecycle::Control {
-                native: parking_lot::Mutex::new(lifecycle::NativeState::new(watcher, rx)),
+                native: parking_lot::Mutex::new(lifecycle::NativeState::new(watcher)),
                 monitor: parking_lot::Mutex::new(None),
             });
             let mut group = Group {

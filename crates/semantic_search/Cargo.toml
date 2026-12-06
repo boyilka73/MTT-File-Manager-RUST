@@ -1,0 +1,15 @@
+[package]
+name = "mtt-semantic-search"
+description = "Local semantic search (SurrealDB HNSW + BM25, Ollama embeddings) for MTT File Manager"
+version.workspace = true
+rust-version.workspace = true
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+thiserror = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,14 @@
+[package]
+name = "mtt-plugin-host"
+description = "Wasmtime Component Model plugin sandbox and Plugin Studio backend for MTT File Manager"
+version.workspace = true
+rust-version.workspace = true
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

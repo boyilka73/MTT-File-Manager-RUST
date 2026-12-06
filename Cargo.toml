@@ -5,6 +5,13 @@ members = [
     "crates/mtt-search-service",
     "crates/mtt-mpv-thumbnail",
     "crates/mtt-copy-engine",
+    # Fork modules (ARCHITECTURE.md), one crate per bounded context.
+    "crates/config_vim",
+    "crates/plugin_host",
+    "crates/vfs",
+    "crates/semantic_search",
+    "crates/win_shell",
+    "crates/workspace_ui",
 ]
 resolver = "2"
 
@@ -16,6 +23,16 @@ rust-version = "1.99"
 serde = { version = "1.0", features = ["derive"] }
 bincode = "1.3"
 rusqlite = { version = "0.32", features = ["bundled"] }
+notify = "9.0.0"
+tokio = { version = "1.50", features = ["rt-multi-thread", "macros", "fs", "sync", "time", "io-util", "process"] }
+toml = "0.8"
+anyhow = "1.0"
+thiserror = "2.0"
+
+# The shared baseline above is declared once for the whole fork roadmap, so a
+# dependency may legitimately sit unused until the stage that adopts it.
+[workspace.lints.cargo]
+unused_workspace_dependencies = "allow"
 
 [package]
 name = "mtt-file-manager"
@@ -32,14 +49,14 @@ rayon = "1.10"
 walkdir = "2.5"
 rfd = "0.15"
 lru = "0.16.3"
-notify = { version = "6.1.1", optional = true }
+notify = { workspace = true, optional = true }
 natord = "1.0"
 unicode-normalization = "0.1"
 dirs = "5.0"
 dashmap = "5.5"
 image = { version = "0.25", features = ["webp", "gif"] }
 memmap2 = "0.9"
-thiserror = "2.0"
+thiserror = { workspace = true }
 tempfile = "3.10"
 rusqlite = { version = "0.32", features = ["bundled"] }
 webp = "0.3"  # For lossy WebP compression with quality control
@@ -55,7 +72,6 @@ mpv = { package = "libmpv2", version = "5.0.3" }
 raw-window-handle = "0.6"
 serde_json = "1.0"
 crossbeam-channel = "0.5.15"
-fxhash = "0.2.1"
 once_cell = "1.19"  # For lazy static initialization
 parking_lot = "0.12"
 blake3 = "1.5"     # Stable 128-bit hash for cache keys (SEC-01)
@@ -208,3 +224,6 @@ strip = true
 # allocate ~3 GB; several parallel test links then exhaust system RAM.
 # Line tables keep backtraces and breakpoints while shrinking links drastically.
 debug = "line-tables-only"
+
+[lints]
+workspace = true

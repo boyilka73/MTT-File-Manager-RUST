@@ -1,6 +1,16 @@
+# Единый линкер для Windows-хоста: rust-lld из rustup-тулчейна.
+# Быстрее MSVC link.exe, не требует vcvars-окружения и корректно находит
+# импорт-библиотеки установленного Windows SDK 10.0.26100 + MSVC 14.52.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
+
 [env]
-FFMPEG_DIR = "C:/ffmpeg"
-FFMPEG_INCLUDE_DIR = "C:/ffmpeg/include"
-FFMPEG_LIB_DIR = "C:/ffmpeg/lib"
-INCLUDE = "C:/ffmpeg/include"
-LIB = "C:/ffmpeg/lib"
+# Исторически здесь задавались пути к C:/ffmpeg, которого в системе нет.
+# Переменные INCLUDE и LIB при этом затирали пути MSVC/UCRT и ломали сборку
+# C-зависимостей (rusqlite bundled, unrar, mimalloc), поэтому они отключены.
+# Раскомментировать только вместе с реальным ffmpeg-префиксом.
+# FFMPEG_DIR = "C:/ffmpeg"
+# FFMPEG_INCLUDE_DIR = "C:/ffmpeg/include"
+# FFMPEG_LIB_DIR = "C:/ffmpeg/lib"
+# INCLUDE = "C:/ffmpeg/include"
+# LIB = "C:/ffmpeg/lib"

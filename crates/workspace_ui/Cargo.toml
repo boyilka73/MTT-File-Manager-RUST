@@ -1,0 +1,15 @@
+[package]
+name = "mtt-workspace-ui"
+description = "BSP multi-pane workspace layout, spring animations and colour rules for MTT File Manager"
+version.workspace = true
+rust-version.workspace = true
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+thiserror = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true

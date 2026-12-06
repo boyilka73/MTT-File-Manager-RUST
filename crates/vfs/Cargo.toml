@@ -1,0 +1,15 @@
+[package]
+name = "mtt-vfs"
+description = "Virtual filesystem (archives, CUE images, encrypted vaults) for MTT File Manager"
+version.workspace = true
+rust-version.workspace = true
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+thiserror = { workspace = true }
+tokio = { workspace = true }
+zeroize = { version = "1.8", features = ["derive"] }
+
+[lints]
+workspace = true

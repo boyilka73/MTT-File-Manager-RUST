@@ -236,6 +236,8 @@ unsafe fn event_guid(event: *const CM_NOTIFY_EVENT_DATA, size: u32) -> Option<wi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::infrastructure::removal_aware_watcher::SharedHandler;
+    use notify::Watcher;
 
     #[test]
     fn custom_event_rejects_truncated_payload() {
@@ -247,11 +249,14 @@ mod tests {
     #[test]
     fn delayed_old_registration_cannot_suspend_a_returned_volume() {
         lifecycle::resume('X');
-        let (tx, rx) = crossbeam_channel::unbounded();
         let handler = Arc::new(std::sync::Mutex::new(|_: notify::Result<notify::Event>| {}));
-        let watcher = notify::windows::ReadDirectoryChangesWatcher::create(handler, tx).unwrap();
+        let watcher = notify::RecommendedWatcher::new(
+            SharedHandler(handler),
+            notify::Config::default(),
+        )
+        .unwrap();
         let control = Arc::new(Control {
-            native: parking_lot::Mutex::new(lifecycle::NativeState::new(watcher, rx)),
+            native: parking_lot::Mutex::new(lifecycle::NativeState::new(watcher)),
             monitor: parking_lot::Mutex::new(None),
         });
         let context = Context {

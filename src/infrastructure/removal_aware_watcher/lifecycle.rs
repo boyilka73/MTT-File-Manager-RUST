@@ -1,7 +1,8 @@
 use crate::infrastructure::windows::OwnedHandle;
-use notify::windows::{MetaEvent, ReadDirectoryChangesWatcher};
+use notify::{RecommendedWatcher, Watcher};
 use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Instant;
 
@@ -18,39 +19,74 @@ fn registry() -> &'static Mutex<Registry> {
 }
 
 pub(super) struct NativeState {
-    pub watcher: Option<ReadDirectoryChangesWatcher>,
-    pub completions: crossbeam_channel::Receiver<MetaEvent>,
-    pub paths: HashSet<std::path::PathBuf>,
-    remaining: Option<usize>,
+    pub watcher: Option<RecommendedWatcher>,
+    pub paths: HashSet<PathBuf>,
+    /// Stop in progress: the background closer reports back here.
+    pending: Option<crossbeam_channel::Receiver<()>>,
 }
 
 impl NativeState {
-    pub fn new(
-        watcher: ReadDirectoryChangesWatcher,
-        completions: crossbeam_channel::Receiver<MetaEvent>,
-    ) -> Self {
+    pub fn new(watcher: RecommendedWatcher) -> Self {
         Self {
             watcher: Some(watcher),
-            completions,
             paths: HashSet::new(),
-            remaining: None,
+            pending: None,
         }
     }
 
+    /// Releases every watched directory handle before `deadline`.
+    ///
+    /// `Watcher::unwatch` returns only after the volume's in-flight
+    /// `ReadDirectoryChangesW` completion has been reaped and the directory
+    /// handle closed, which is exactly what the PnP query-remove grant
+    /// requires. Dropping the watcher alone would return before the internal
+    /// server thread reaches `CloseHandle`, so the unwatch loop runs on a
+    /// helper thread and the caller only waits up to `deadline`.
     fn stop(&mut self, deadline: Instant) -> bool {
-        if let Some(watcher) = self.watcher.take() {
-            self.remaining = Some(self.paths.len());
-            drop(watcher);
+        if let Some(receiver) = self.pending.take() {
+            let finished = receiver.recv_deadline(deadline).is_ok();
+            if !finished {
+                self.pending = Some(receiver);
+            }
+            return finished;
         }
-        let remaining = self.remaining.get_or_insert(0);
-        while *remaining > 0 {
-            match self.completions.recv_deadline(deadline) {
-                Ok(MetaEvent::SingleWatchComplete) => *remaining -= 1,
-                Ok(_) => {}
-                Err(_) => return false,
+
+        let Some(mut watcher) = self.watcher.take() else {
+            return true;
+        };
+        let paths: Vec<PathBuf> = self.paths.drain().collect();
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let spawned = std::thread::Builder::new()
+            .name("mtt-watcher-stop".to_string())
+            .spawn(move || {
+                for path in &paths {
+                    if let Err(error) = watcher.unwatch(path) {
+                        log::debug!(
+                            "[WATCHER] unwatch '{}' during stop failed: {error}",
+                            path.display()
+                        );
+                    }
+                }
+                drop(watcher);
+                let _ = tx.send(());
+            });
+
+        match spawned {
+            Ok(_) => {
+                let finished = rx.recv_deadline(deadline).is_ok();
+                if !finished {
+                    self.pending = Some(rx);
+                    log::warn!(
+                        "[WATCHER] stop deadline exceeded; directory handles may still be open"
+                    );
+                }
+                finished
+            }
+            Err(error) => {
+                log::error!("[WATCHER] failed to spawn stop worker: {error}");
+                false
             }
         }
-        true
     }
 }
 
