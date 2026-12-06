@@ -1,6 +1,6 @@
 # MTT File Manager
 
-[![Rust](https://img.shields.io/badge/rust-1.99%2B-dea584?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/rust-1.100%2B-dea584?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows11&logoColor=white)](#prerequisites)
 [![License](https://img.shields.io/badge/license-MIT-3DA639)](LICENSE)
 [![WASI](https://img.shields.io/badge/WASI-0.3-654FF0?logo=webassembly&logoColor=white)](wit/explorer.wit)
