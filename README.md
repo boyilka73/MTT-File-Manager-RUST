@@ -4,6 +4,18 @@
 
 **Featured in [MakeUseOf](https://www.makeuseof.com/mtt-file-manager-alternative-to-windows-file-explorer/)** — The October 2026 article covers MTT File Manager v0.2.5.
 
+> ### About this fork
+>
+> This repository is a **personal fork** of MTT File Manager (`boyilka73/MTT-File-Manager-RUST`, upstream kept as the `upstream` remote). The upstream application code is unchanged; the fork adds a new workspace layer described in [`ARCHITECTURE.md`](ARCHITECTURE.md) and tracked step by step in [`TASKS.md`](TASKS.md):
+>
+> - **WASI 0.3 plugin platform** (`crates/plugin_host`, `wit/explorer.wit`, package `mtt:explorer@0.3.0`). Plugins are WebAssembly components for `wasm32-wasip3` built on `wasmtime 52` (`component-model-async`) and `wasmtime-wasi` (`p3`). The WIT world exposes native `async func` exports, a `stream<types.cell-update>` for streaming custom-column rendering, granular `[permissions]` (`fs_write`, `network`, `run_commands` — all denied by default) and three execution engines: native Zig/Rust WASI 0.3 components, Rhai and QuickJS-NG.
+> - **`Quadro-View` BSP workspace** (`crates/workspace_ui`): 1–20 panels in a recursive split tree, grid presets from `1x1` to `5x4`, draggable ratios, synchronized navigation, session/workspace restore and critically damped spring animations for 144 Hz+ displays.
+> - **Post-quantum vault** (`crates/vfs`): `Argon2id` → `BLAKE3-KDF` → `ML-KEM-512` (FIPS 203) re-encapsulation → cascaded `AEGIS-256 ⊕ Xoofff-SANE` AEAD with constant-time tag checks, streaming 64 KiB–1 MiB chunks and `zeroize`d secrets.
+> - **Local AI search** (`crates/semantic_search`): a `mnestic` fork backed by `redb` (no SQLite, no C dependencies) with HNSW + BM25 indexes, a file-relationship graph and Ollama embeddings.
+> - **Vim navigation, polyglot config and Windows shell integration**: `crates/config_vim` (CUE → YAML → TOML with hot reload) and `crates/win_shell` (`Win + E` interception, named-pipe IPC, dialog companion).
+>
+> Build status of the new layer: `cargo check -p mtt-plugin-host` / `cargo test -p mtt-plugin-host` — 0 errors, 0 warnings.
+
 <img width="3840" height="2064" alt="main_app" src="https://github.com/user-attachments/assets/a0d6a2e2-798c-4fde-97f9-08bb62381f93" />
 
 ## Download & Install (Windows)

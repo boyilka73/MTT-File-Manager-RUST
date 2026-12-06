@@ -3,11 +3,11 @@
 ## 1. Технологический стек и принципы (Strict Constraints)
 *   **Язык:** Rust (`1.100.1`), строго без `.unwrap()` и `.expect()` в рантайме (использовать `anyhow::Result` для бинарника и `thiserror` для библиотечных крейтов).
 *   **Асинхронность и потоки (Zero-Freeze UI):**
-    *   UI-поток (переключаемый рендеринг **Vulkan 1.4.370** / **DirectX 12 Agility SDK 1.722.1-preview**) **никогда** не выполняет дисковый I/O, сетевые запросы к Ollama, распаковку архивов или вызов Wasm.
+    *   UI-поток (`eframe 0.35` / `egui 0.35` поверх `wgpu 29` с бэкендами **DirectX 12** / **Vulkan** / **Glow**, методы `logic()` и  `ui()`) **никогда** не выполняет дисковый I/O, запросы к `mnestic`/`redb`, сетевые вызовы к Ollama, распаковку архивов или вызов Wasm.
     *   Все тяжелые операции работают в едином пуле `tokio::runtime::Runtime` (multi-threaded).
     *   Связь между `tokio`-воркерами и UI-циклом осуществляется исключительно через lock-free каналы (`flume` или `crossbeam-channel`) с отправкой сообщений состояния (`AppEvent`).
 *   **Плавность 144+ Hz и отзывчивые микроанимации (High-Refresh-Rate Motion):**
-    *   **Рендеринг без привязки к 60 FPS:** цикл рендеринга Vulkan / DX12 работает с `delta_time` (`dt`) на нативной частоте монитора (144 Hz, 240 Hz, 360+ Hz, поддержка VRR / G-Sync / FreeSync и `PresentMode::Mailbox` / `Fifo` без тиринга).
+    *   **Рендеринг без привязки к 60 FPS и 0% нагрузки в простое:** в `eframe::App::logic()` шаг анимаций рассчитывается с реальным `delta_time` (`dt`) на нативной частоте монитора (144 Hz, 240 Hz, 360+ Hz, VRR). Вызов `ctx.request_repaint()` выполняется **только пока активна хотя бы одна пружина** (`!spring.is_settled()`), после чего `egui` мгновенно засыпает без фоновой нагрузки на GPU.
     *   **Физика критически затухающих пружин (Critically Damped Springs):** все анимации интерфейса (плавный скролл списков, переключение вкладок, изменение размеров панелей BSP-сетки, открытие `Plugin Studio` и `DialogCompanion`, подсветка выделения строки) рассчитываются через пружинную интерполяцию (`stiffness` / `damping`) с длительностью **50–120 мс**.
     *   **Нулевая задержка ввода (Interruptible Animations):** анимации являются чисто визуальным слоем и **никогда не блокируют ввод**. При быстром нажатии клавиш (например, серия `jjjj` или `gg` в Vim) логическое состояние обновляется мгновенно (`0 мс`), а пружина плавно перенацеливается на новую координату без «вязкости» и очередей ожидания.
     *   **Гибкая настройка в конфиге:** параметры `animations_enabled = true`, `animation_speed = 1.0` и `max_fps = 0` (0 = авто по частоте монитора) выносятся в `AppConfig` (`config.cue` / `config.yaml` / `config.toml`).
@@ -24,7 +24,7 @@
 ## 2. Детальная архитектура модулей и функций
 
 ### Модуль A: Полиглот-конфигурация (`CUE` / `YAML` / `TOML`) и Vim-навигация (`crates/config_vim`)
-*   **Стек:** `toml`, `serde_yml` / `yaml-rust2` (современные Rust-парсеры YAML), `cue-rust` (или нативный CUE-вычислитель подмножества схем на `winnow` + `serde_json`), `serde`, `notify` (workspace `9.0.0-rc.5`).
+*   **Стек:** `toml`, `serde_yml` / `yaml-rust2` (современные Rust-парсеры YAML), `cue-rust` (или нативный CUE-вычислитель подмножества схем на `winnow` + `serde_json`), `serde`, `notify` (workspace `9.0.0` (stable)).
 *   **Полиглот-загрузчик конфигураций (Приоритет: `config.cue` -> `config.yaml` -> `config.toml`):**
     *   Все форматы компилируются в единую строго типизированную структуру `AppConfig` в `%APPDATA%\MTTFileManager\`.
     *   **`config.cue` (схемы, ограничения и дефолты на чистом Rust):** позволяет описывать конфиг с проверкой инвариантов (например, `fuel: int & >=10000 & <=10000000`, дефолты `*true | false`, наследование шаблонов). Нативный вычислитель CUE на Rust разворачивает и валидирует схему перед загрузкой в `AppConfig` без тяжелого Go FFI.
@@ -36,24 +36,24 @@
     *   Буфер последовательности клавиш (например, для `gg`, `dd`, `yy`, `ciw`) с таймаутом сброса 500 мс.
     *   В `Normal` режиме алфавитные клавиши перехватываются до передачи в стандартный поиск по буквам: маппинг `KeyEvent` -> `Action` (`MoveDown`, `ParentDir`, `EnterDir`, `YankSelected`, `DeleteToTrash`, `FocusPane(Direction)`, `TriggerPlugin(String)`).
 *   **Пакетное переименование (`BulkRename`):**
-    *   Выделенные файлы записываются построчно во временный файл `%TEMP%\mtt_rename_<uuid>.txt`. Запускается процесс редактора из конфига (`editor = "notepad.exe"` или `"code --wait"`). После закрытия редактора строки сверяются по индексу со списком `PathBuf`, валидируются на дубликаты и запрещенные символы Windows (`<>:"/\|?*`), после чего выполняется атомарное `tokio::fs::rename` (через промежуточные имена при циклических переименованиях `a -> b, b -> a`).
+    *   Интегрируется как дополнительный режим **«Vim / Текстовый буфер»** в существующий модуль пакетного переименования (`src/app/batch_rename.rs`). Выделенные файлы записываются построчно во временный файл `%TEMP%\mtt_rename_<uuid>.txt` и открываются в редакторе из конфига (`editor = "notepad.exe"` или `"code --wait"`). После закрытия редактора строки сверяются по индексу со списком `PathBuf`, валидируются на дубликаты и запрещенные символы Windows (`<>:"/\|?*`), после чего выполняется атомарное `tokio::fs::rename` (через промежуточные имена при циклических переименованиях `a -> b, b -> a`).
 
 ---
 
 ### Модуль B: Гибридная песочница плагинов и Plugin Studio (`crates/plugin_host`)
 *   **Стек и контракт:**
-    *   **Зависимости:** `wasmtime` (`52.0.0-rc.1` с фичами `component-model`, `async`, `cranelift`), `wasmtime-wasi`, `tokio`, `notify` (workspace `9.0.0-rc.5`), `dashmap`, `toml`.
-    *   **Контракт (`wit/explorer.wit`):** единый источник истины. Генерация биндингов через `wasmtime::component::bindgen!({ world: "plugin", path: "wit/explorer.wit", async: true })`. В интерфейс `host` включены методы получения списка открытых панелей (`get-all-panes`) и открытия пути в конкретной панели (`open-in-pane`).
+    *   **Зависимости:** `wasmtime` (`52.0.0-rc.1` с фичами `component-model`, `async`, `cranelift`, `wasip3`), `wasmtime-wasi` (с поддержкой WASI 0.3), `wit-component` (для упаковки Zig-модулей в WASI 0.3 компоненты в памяти), `tokio`, `notify` (workspace `9.0.0` (stable)), `dashmap`, `toml`.
+    *   **Контракт (`wit/explorer.wit`, пакет `mtt:explorer@0.3.0`):** единый источник истины по стандарту **WASI 0.3 (`wasm32-wasip3`)**. Генерация биндингов через `wasmtime::component::bindgen!` с поддержкой нативных `async func` и потокового `stream<types.cell-update>`. В интерфейс `host` включены методы получения списка открытых панелей (`get-all-panes`) и открытия пути в конкретной панели (`open-in-pane`).
 *   **Архитектурный симбиоз (Unified Wasmtime Sandbox):**
     *   Все плагины исполняются **исключительно внутри единого рантайма `Wasmtime` (Component Model / WIT)** с единой политикой безопасности, квотами RAM и лимитами CPU (`fuel`).
     *   **Три поддерживаемых движка (задаются в `plugin.toml`):**
-        1. `engine = "wasm"` (исходники на **Zig 0.17.1+ stable / 0.18.0dev** или **Rust**): компилируются в собственный артефакт `dist/plugin.wasm` через портативный компилятор `tools/zig/zig.exe` (`-target wasm32-wasip1 -O ReleaseSmall` или `wasm32-wasip2`) или системный `cargo`.
-        2. `engine = "rhai"` (исходники `.rhai`): интерпретируются без шага компиляции через системный Wasm-компонент `runtimes/rhai_host.wasm`, куда исходный код передается строкой при инициализации.
-        3. `engine = "quickjs-ng"` (исходники `.js`): исполняются без шага компиляции через системный Wasm-компонент `runtimes/quickjs_host.wasm` (сборка QuickJS-NG под WASI).
+            1. `engine = "wasm"` (исходники на **Zig 0.17.1+ stable / 0.18.0dev** или **Rust**): компилируются в собственный артефакт `dist/plugin.wasm` стандарта WASI 0.3 (через `cargo build --target wasm32-wasip3` для Rust или через портативный `tools/zig/zig.exe` + упаковку через `wit_component::ComponentEncoder` в памяти для Zig).
+            2. `engine = "rhai"` (исходники `.rhai`): интерпретируются без шага компиляции через системный WASI 0.3 компонент `runtimes/rhai_host.wasm`, куда исходный код передается строкой при инициализации.
+            3. `engine = "quickjs-ng"` (исходники `.js`): исполняются без шага компиляции через системный WASI 0.3 компонент `runtimes/quickjs_host.wasm` (сборка QuickJS-NG под WASI).
 *   **Безопасность, изоляция и производительность выполнения:**
     *   **Кэширование Cranelift:** при первом запуске каждый `.wasm` компонент предкомпилируется через Cranelift JIT и сохраняется на диск (`Engine::precompile_component`), чтобы последующие старты занимали `< 5 мс`.
-    *   **Изоляция WASI и бюджет инструкций:** `Config::new().async_support(true).consume_fuel(true)`, бюджет `store.set_fuel(500_000)` на вызов. `WasiCtxBuilder` закрывает сеть и переменные окружения; `preopened_dir` выдается только на активную папку в режиме `DirPerms::READ` и `FilePerms::READ`.
-    *   **Асинхронный рендеринг кастомных колонок:** UI отправляет батч-запрос в пул воркеров `plugin_host`, результаты кэшируются в `DashMap<(PathBuf, ColumnId), String>` и перерисовывают ячейки таблицы по мере готовности.
+    *   **Изоляция WASI, Capabilities и бюджет инструкций:** `Config::new().async_support(true).consume_fuel(true)`, бюджет `store.set_fuel(500_000)` на вызов. По умолчанию `WasiCtxBuilder` закрывает сеть, переменные окружения и запись на диск (`preopened_dir` только на активную папку в режиме `DirPerms::READ` и `FilePerms::READ`). Для облачных/генеративных плагинов поддерживается секция `[permissions]` в `plugin.toml` (`fs_write = false`, `network = false`, `run_commands = false`), активируемая только после явного подтверждения пользователем в `Plugin Studio`.
+    *   **Асинхронный потоковый рендеринг кастомных колонок:** UI отправляет батч-запрос в пул воркеров `plugin_host`, плагин отдает результаты потоком `stream<cell-update>`, они кэшируются в `DashMap<(PathBuf, ColumnId), String>` и перерисовывают ячейки таблицы по мере готовности.
 *   **Структура плагина и `Plugin Studio` UI:**
     *   Хранение в `%APPDATA%\MTTFileManager\plugins\<plugin_id>\`: `plugin.toml`, исходный код `src/main.*` и `dist/plugin.wasm`. В корне репозитория — референсный шаблон `plugins_sdk/example_plugin`.
     *   Watcher (`notify`, дебаунс 300 мс) + команды `:plugin studio`, `:plugin reload`, `:plugin open-dir`.
@@ -62,7 +62,7 @@
 ---
 
 ### Модуль C: Виртуальная файловая система и Шифрование (`crates/vfs`)
-*   **Стек:** `async-trait`, `zip`, `sevenz-rust`, `unrar-rs`, `notify` (workspace `9.0.0-rc.5`), `argon2`, `blake3`, `libcrux-ml-kem` (FIPS 203 `MlKem512`), `aegis` (`Aegis256`), `xoofff` (базовая deck-функция Farfalle на перестановке `Xoodoo[6]`), `subtle` (constant-time сравнение тегов), `z85`, `rand`, `zeroize`.
+*   **Стек:** `async-trait`, `zip`, `sevenz-rust`, `unrar-rs`, `notify` (workspace `9.0.0` (stable)), `argon2`, `blake3`, `libcrux-ml-kem` (FIPS 203 `MlKem512`), `aegis` (`Aegis256`), `xoofff` (базовая deck-функция Farfalle на перестановке `Xoodoo[6]`), `subtle` (constant-time сравнение тегов), `z85`, `rand`, `zeroize`.
 *   **Абстрактная модель (`VfsLocation`):**
     *   `Local(PathBuf)` — прямой доступ через нативный движок MTT / NTFS.
     *   `Archive { archive_path: PathBuf, inner_path: PathBuf }` — прозрачная работа с ZIP / 7z / RAR как с обычными папками.
@@ -81,33 +81,29 @@
             *   Управление состоянием сессии (`history`) и чередованием битовых разделителей доменов `e` (`A || 0 || e` для метаданных AAD и `C || 1 || e` для шифртекста) с корректным битовым паддингом в API `xoofff`.
             *   XOR открытого текста со сгенерированным потоком (`squeeze`) со сдвигом на длину тега `t` (Zero-Overhead: без увеличения размера данных) и генерация тега `T` подачей нулей в поток.
             *   **Критично:** проверка тега при расшифровке выполняется строго в постоянном времени через `subtle::ConstantTimeEq` (запрещено использовать `==`), а сама реализация `Xoofff-SANE` обязательно покрывается unit-тестами на официальных тестовых векторах (KAT из пакета XKCP).
-        *   Оба слоя аутентифицируют весь бинарный заголовок и индекс чанка через `AAD`.
+            *   **Потоковый чанкированный формат (Streaming Chunks, 64 КБ – 1 МБ):** файлы внутри `.mttvault` шифруются и расшифровываются потоково блоками фиксированного размера с привязкой бинарного заголовка, `chunk_index: u64` и флага `is_final: bool` через `AAD`. Это позволяет открывать и воспроизводить через `mpv` зашифрованные медиафайлы размером 10–50+ ГБ при расходе `< 4 МБ` оперативной памяти.
     *   **4. Компактный экспорт (`Z85`) и защита ОЗУ (`zeroize`):** для текстового экспорта капсул/метаданных без экранирования в конфигах применяется кодирование `Z85` (ZeroMQ Base85). Все секреты и буферы открытых данных обернуты в `zeroize::Zeroizing` с затиранием при закрытии вкладки или по таймауту.
 
 ---
 
-### Модуль D: Семантический ИИ-поиск (`crates/semantic_search`)
-*   **Стек:** `surrealdb` (`v4+`, встроенный движок `kv-surrealkv`), `reqwest` (rustls), `lopdf` / `pdf-extract`, `calamine` (Excel/ODS), `quick-xml` (DOCX), `ignore` (парсер `.gitignore`).
+### Модуль D: Легковесный семантический и графовый ИИ-поиск (`crates/semantic_search`)
+*   **Стек:** `mnestic` (локальный форк в `vendor/mnestic` с портированным бэкендом хранения `redb` из `lawless-m/cozo-redb` и отключенным SQLite/C-зависимостями), `redb`, `reqwest` (rustls), существующие крейты парсинга репозитория (`betteroffice-ooxml-text`, `betteroffice-xlsx`, `pdfium-render` / `lopdf` — без дублирующих зависимостей), `ignore` (парсер `.gitignore`).
 *   **Техническая реализация:**
-    *   Локальная БД в `%APPDATA%\MTTFileManager\semantic_db`.
-    *   **Схема SurrealQL (векторный HNSW + полнотекстовый BM25 индексы):**
-        ```sql
-        DEFINE TABLE chunk SCHEMAFULL;
-        DEFINE FIELD path ON chunk TYPE string;
-        DEFINE FIELD mtime ON chunk TYPE int;
-        DEFINE FIELD content ON chunk TYPE string;
-        DEFINE FIELD embedding ON chunk TYPE array<float>;
-        DEFINE INDEX idx_path ON chunk FIELDS path;
-        DEFINE INDEX idx_vec ON chunk FIELDS embedding HNSW DIMENSION 768 DIST COSINE;
-        DEFINE ANALYZER code_analyzer TOKENIZERS blank, class, camel, punct FILTERS lowercase, ascii;
-        DEFINE INDEX idx_fts ON chunk FIELDS content SEARCH ANALYZER code_analyzer BM25;
-        ```
-    *   **Фоновый индексатор:** обходит разрешенные в конфиге папки (учитывая `.gitignore`), извлекает текст из кода, Markdown, PDF, DOCX и XLSX/ODS, режет на чанки (~512 токенов, перекрытие 64) и векторизует через локальный API Ollama (`http://localhost:11434/api/embeddings`, `nomic-embed-text`).
+    *   Локальная однофайловая БД `redb` в `%APPDATA%\MTTFileManager\semantic_index.redb` (100% чистый Rust, нулевой внешний сервер).
+    *   **Портирование бэкенда `redb` в `vendor/mnestic`:**
+        *   Из `lawless-m/cozo-redb` переносится только слой хранилища (`Storage` / `StoreTx` поверх `redb`), не затрагивая встроенные в `mnestic` движки **HNSW**, **BM25** и гибридного ранжирования.
+        *   В `vendor/mnestic/Cargo.toml` добавляется фича `storage-redb = ["dep:redb"]`, компиляция идет с `default-features = false, features = ["storage-redb", "requests", "graph-algo"]` (полностью вырезая C-зависимость SQLite).
+        *   **Схема отношений, графа связей и индексов Datalog (`mnestic`):**
+        *   Отношение контента: `chunk { path: String, chunk_id: Int => mtime: Int, content: String, embedding: <F32; 768> }`.
+        *   Граф связей файлов: `edge { from_path: String, to_path: String, relation: String }` (связи `"same_project"`, `"imports"`, `"linked_in_md"`, `"duplicate_of"`).
+        *   Векторный индекс `::hnsw create chunk:idx_vec { dim: 768, m: 16, ef_construction: 100, fields: [embedding], distance: Cosine }`.
+        *   Полнотекстовый индекс `::fts create chunk:idx_fts { extractor: content, tokenizer: Simple, filters: [Lowercase, AsciiFolding] }`.
+    *   **Фоновый индексатор:** интегрируется с событиями `mtt-search-service` (избегая двойного сканирования диска), обходит разрешенные в конфиге папки (учитывая `.gitignore`), извлекает текст из кода, Markdown, PDF, DOCX и XLSX/ODS, режет на чанки (`512` токенов, перекрытие `64`), строит граф связей `edge` и векторизует через локальный API Ollama (`http://localhost:11434/api/embeddings`, `nomic-embed-text`).
     *   **4 режима поиска в UI (переключатель в строке поиска):**
-        1. `[MFT Name]` — мгновенный поиск по именам файлов через NTFS MFT.
-        2. `[AI Vector]` — поиск только по косинусному сходству векторов (`HNSW`).
-        3. `[AI Full-Text]` — поиск только по точным словам и фразам (`BM25`).
-        4. `[AI Hybrid]` — гибридный поиск, объединяющий `HNSW` и `BM25` через Reciprocal Rank Fusion (RRF).
+        1. `[MFT Name]` — мгновенный поиск по именам файлов через существующий `mtt-search-service` (NTFS MFT).
+        2. `[AI Vector]` — косинусный поиск по смыслу через индекс `chunk:idx_vec` (`HNSW`).
+        3. `[AI Full-Text]` — точный поиск по словам и фразам через индекс `chunk:idx_fts` (`BM25`).
+        4. `[AI Hybrid]` — гибридный графовый Datalog-запрос с объединением `HNSW`, `BM25` и транзитивных связей из `edge` через Reciprocal Rank Fusion (RRF).
 
 ---
 

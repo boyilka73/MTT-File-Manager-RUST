@@ -29,6 +29,25 @@ toml = "0.8"
 anyhow = "1.0"
 thiserror = "2.0"
 
+# WASI 0.3 plugin sandbox. `component-model-async` is the Wasmtime 52 feature
+# that actually enables WIT `async func` / `stream<T>`; it implies `async` and
+# `component-model`. `wasmtime-wasi` exposes the p3 stack through its `p3`
+# feature. `wit-component` 0.264.0 is the release built against the same
+# `wasmparser` / `wit-parser` 0.264.0 that Wasmtime 52 vendors, so the graph
+# stays single-versioned.
+wasmtime = { version = "52.0.0-rc.1", default-features = false, features = [
+    "runtime",
+    "cranelift",
+    "component-model",
+    "component-model-async",
+    "component-model-bytes",
+    "async",
+    "std",
+    "cache",
+] }
+wasmtime-wasi = { version = "52.0.0-rc.1", default-features = false, features = ["p3"] }
+wit-component = "0.264.0"
+
 # The shared baseline above is declared once for the whole fork roadmap, so a
 # dependency may legitimately sit unused until the stage that adopts it.
 [workspace.lints.cargo]

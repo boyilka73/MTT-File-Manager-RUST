@@ -1,0 +1,106 @@
+// Контракт плагинов Проводника MTT File Manager.
+//
+// Единый источник истины по стандарту WASI 0.3 (`wasm32-wasip3`): нативные
+// `async func`, потоковые `stream<T>` и `future` доступны только при включённой
+// фиче `component-model-async` рантайма Wasmtime. Плагин исполняется в песочнице
+// `mtt-plugin-host`; любое обращение к Проводнику идёт через интерфейс `host`,
+// поэтому плагин не имеет прямого доступа к ФС, сети и процессам.
+package mtt:explorer@0.3.0;
+
+/// Общие данные, которыми обмениваются Проводник и плагин.
+interface types {
+    /// Одна запись списка файлов (панель или выделение).
+    record file-entry {
+        /// Отображаемое имя без пути.
+        name: string,
+        /// Абсолютный путь в нативном виде ОС.
+        path: string,
+        /// `true`, если запись является каталогом.
+        is-dir: bool,
+        /// Размер в байтах (`0` для каталогов).
+        size: u64,
+    }
+
+    /// Одно асинхронное обновление ячейки кастомной колонки.
+    record cell-update {
+        /// Путь файла, к которому относится значение.
+        path: string,
+        /// Идентификатор колонки из `custom-column.id`.
+        column-id: string,
+        /// Готовое к отрисовке текстовое значение (пустая строка скрывает ячейку).
+        value: string,
+    }
+
+    /// Описание кастомной колонки, которую плагин добавляет в таблицу.
+    record custom-column {
+        /// Стабильный идентификатор колонки внутри плагина.
+        id: string,
+        /// Заголовок колонки в UI.
+        title: string,
+    }
+
+    /// Состояние одной панели `Quadro-View`.
+    record pane-info {
+        /// Идентификатор панели в BSP-дереве.
+        pane-id: u32,
+        /// Активный путь панели.
+        active-path: string,
+        /// `true` для панели, владеющей фокусом ввода.
+        is-focused: bool,
+    }
+
+    /// Уровень диагностического сообщения и всплывающего уведомления.
+    enum toast-level {
+        info,
+        warn,
+        error,
+    }
+}
+
+/// Возможности, которые Проводник предоставляет плагину.
+interface host {
+    use types.{file-entry, pane-info, toast-level};
+
+    /// Пишет строку в консоль `Plugin Studio` (микросекунды и расход `fuel`
+    /// добавляет хост).
+    log: func(level: toast-level, message: string);
+
+    /// Текущее выделение во всех панелях.
+    get-selected-files: func() -> list<file-entry>;
+
+    /// Активный путь панели, владеющей фокусом.
+    get-current-dir: func() -> string;
+
+    /// Все открытые панели `Quadro-View` вместе с их активными путями.
+    get-all-panes: func() -> list<pane-info>;
+
+    /// Открывает путь в конкретной панели; `err` содержит причину отказа
+    /// (неизвестная панель, недоступный путь, закрытая возможность).
+    open-in-pane: func(pane-id: u32, path: string) -> result<_, string>;
+
+    /// Показывает всплывающее уведомление в UI.
+    show-toast: func(level: toast-level, message: string);
+}
+
+/// Мир, который экспортирует каждый плагин Проводника.
+world plugin {
+    use types.{cell-update, custom-column};
+
+    import host;
+
+    /// Вызывается один раз после инстанцирования компонента.
+    export on-init: async func();
+
+    /// Вызывается на привязанный в `plugin.toml` хоткей.
+    export on-hotkey: async func(action: string);
+
+    /// Список кастомных колонок, которые плагин добавляет в таблицу.
+    export get-columns: func() -> list<custom-column>;
+
+    /// Потоковый расчёт ячеек: плагин отдаёт `cell-update` по мере готовности,
+    /// UI перерисовывает строки без блокировки кадра.
+    export compute-cells-stream: async func(
+        column-id: string,
+        paths: list<string>,
+    ) -> stream<cell-update>;
+}
