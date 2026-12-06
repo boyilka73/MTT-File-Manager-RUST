@@ -1,23 +1,49 @@
 # MTT File Manager
 
-**MTT File Manager** is a native Windows file manager built in Rust. Browse folders in tabs or side by side, find files with indexed search, and preview images, documents, and media without opening another application. Video thumbnails normally work **without installing additional codecs or codec packs**, using the bundled libmpv decoder. Built-in tools cover tags, archives, disk usage analysis, file cleanup, and automatic file organization.
+[![Rust](https://img.shields.io/badge/rust-1.99%2B-dea584?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows11&logoColor=white)](#prerequisites)
+[![License](https://img.shields.io/badge/license-MIT-3DA639)](LICENSE)
+[![WASI](https://img.shields.io/badge/WASI-0.3-654FF0?logo=webassembly&logoColor=white)](wit/explorer.wit)
+[![Fork of](https://img.shields.io/badge/fork%20of-MTTamurex%2FMTT--File--Manager--RUST-181717?logo=github&logoColor=white)](https://github.com/MTTamurex/MTT-File-Manager-RUST)
 
-**Featured in [MakeUseOf](https://www.makeuseof.com/mtt-file-manager-alternative-to-windows-file-explorer/)** — The October 2026 article covers MTT File Manager v0.2.5.
+A native Windows file manager written in Rust: tabs, dual panes, indexed search, and previews for images, documents and video — no codec pack required, because libmpv ships with the app.
 
-> ### About this fork
+This is my working fork. The upstream application is left alone; what I add on top is a separate layer of workspace crates — plugin sandbox, polyglot configuration, modal navigation, virtual filesystem — designed in [`ARCHITECTURE.md`](ARCHITECTURE.md) and built one stage at a time in [`TASKS.md`](TASKS.md).
+
+**Featured in [MakeUseOf](https://www.makeuseof.com/mtt-file-manager-alternative-to-windows-file-explorer/)** — the October 2026 article covers MTT File Manager v0.2.5.
+
+> [!NOTE]
+> This repository is a fork of [**MTTamurex/MTT-File-Manager-RUST**](https://github.com/MTTamurex/MTT-File-Manager-RUST) and follows it. The original application, its installer and its release history all live upstream — please report upstream bugs there, and send fork-specific fixes here.
 >
-> This repository is a **personal fork** of MTT File Manager (`boyilka73/MTT-File-Manager-RUST`, upstream kept as the `upstream` remote). The upstream application code is unchanged; the fork adds a new workspace layer described in [`ARCHITECTURE.md`](ARCHITECTURE.md) and tracked step by step in [`TASKS.md`](TASKS.md):
+> The `upstream` remote is wired to the original repository, so staying current is one command:
 >
-> - **WASI 0.3 plugin platform** (`crates/plugin_host`, `wit/explorer.wit`, package `mtt:explorer@0.3.0`). Plugins are WebAssembly components for `wasm32-wasip3` built on `wasmtime 52` (`component-model-async`) and `wasmtime-wasi` (`p3`). The WIT world exposes native `async func` exports, a `stream<types.cell-update>` for streaming custom-column rendering, granular `[permissions]` (`fs_write`, `network`, `run_commands` — all denied by default) and three execution engines: native Zig/Rust WASI 0.3 components, Rhai and QuickJS-NG.
-> - **`Quadro-View` BSP workspace** (`crates/workspace_ui`): 1–20 panels in a recursive split tree, grid presets from `1x1` to `5x4`, draggable ratios, synchronized navigation, session/workspace restore and critically damped spring animations for 144 Hz+ displays.
-> - **Post-quantum vault** (`crates/vfs`): `Argon2id` → `BLAKE3-KDF` → `ML-KEM-512` (FIPS 203) re-encapsulation → cascaded `AEGIS-256 ⊕ Xoofff-SANE` AEAD with constant-time tag checks, streaming 64 KiB–1 MiB chunks and `zeroize`d secrets.
-> - **Local AI search** (`crates/semantic_search`): a `mnestic` fork backed by `redb` (no SQLite, no C dependencies) with HNSW + BM25 indexes, a file-relationship graph and Ollama embeddings.
-> - **Vim navigation, polyglot config and Windows shell integration**: `crates/config_vim` (CUE → YAML → TOML with hot reload) and `crates/win_shell` (`Win + E` interception, named-pipe IPC, dialog companion).
->
-> Build status of the new layer: `cargo check -p mtt-plugin-host` / `cargo test -p mtt-plugin-host` — 0 errors, 0 warnings.
+> ```bash
+> git fetch upstream && git merge upstream/main
+> ```
 
-<img width="3840" height="2064" alt="main_app" src="https://github.com/user-attachments/assets/a0d6a2e2-798c-4fde-97f9-08bb62381f93" />
+## What this fork changes
 
+| Area | Upstream | This fork |
+| --- | --- | --- |
+| Configuration | In-app settings, no external schema | `config.cue` → `config.yaml` → `config.toml` priority chain in `%APPDATA%\MTTFileManager`, with a native CUE-subset evaluator for types, `*true \| false` defaults and range invariants, YAML anchors/aliases, and hot reload through `notify` |
+| Keyboard model | Direct shortcuts | Modal `VimStateMachine` (`Normal`, `Visual`, `Command`, `Search`) with a 500 ms sequence buffer for `gg`, `dd`, `yy`, `ciw`, `:plugin …` commands and `FocusPane(Direction)` |
+| Batch rename | Template + counter preview | Plus a **Vim / text buffer** mode: names open in your editor via `%TEMP%\mtt_rename_<uuid>.txt`, get validated against Windows rules, and are applied as cycle-safe atomic renames |
+| Panels | Tabs and a fixed dual pane | `Quadro-View` BSP tree, 1–20 panes, presets `1x1` … `5x4`, draggable ratios, saved workspaces, spring animations tuned for 144 Hz+ |
+| Plugins | None | WASI 0.3 components (`mtt:explorer@0.3.0`) on wasmtime 52, three engines (Zig/Rust, Rhai, QuickJS-NG), `fuel` metering, default-deny `[permissions]` |
+| Archives & vaults | Zip/7z/RAR extraction | `VfsLocation` layer for transparent archive editing, `.cue` sheet mounting, and post-quantum `.mttvault` containers |
+| Search | NTFS MFT name index | MFT plus a local semantic index (`mnestic` on `redb`, HNSW + BM25 + relationship graph, Ollama embeddings) |
+| Shell integration | `Win + E` interception | Plus named-pipe IPC and a `DialogCompanion` overlay for system open/save dialogs |
+
+### Build status
+
+| Stage | Scope | State |
+| --- | --- | --- |
+| 0 | Workspace split, `notify` 9, linker config | ✅ `cargo check --workspace` clean |
+| 1 | `wit/explorer.wit` + wasmtime 52 bindings (`crates/plugin_host`) | ✅ 13 tests |
+| 2 | Polyglot config + Vim engine (`crates/config_vim`) | ✅ shipped |
+| 3–8 | `Quadro-View`, Plugin Studio, VFS/vault, AI search, Win shell, release | 🚧 planned |
+
+The upstream feature set below is untouched and still the best description of what the app does day to day.
 ## Download & Install (Windows)
 
 **[Download the latest release](../../releases/latest)**
