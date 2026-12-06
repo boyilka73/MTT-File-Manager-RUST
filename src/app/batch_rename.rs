@@ -68,6 +68,46 @@ pub struct PreviewRow {
 
 // ── BatchRenameState ─────────────────────────────────────────────────────────
 
+/// How the new names are produced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenameMode {
+    /// Template plus a counter (the upstream modal).
+    Template,
+    /// Build the file with an external editor (`Vim / text buffer`).
+    Buffer,
+}
+
+impl RenameMode {
+    pub fn display_name(&self) -> String {
+        match self {
+            RenameMode::Template => t!("batch_rename.mode_template").to_string(),
+            RenameMode::Buffer => t!("batch_rename.mode_buffer").to_string(),
+        }
+    }
+}
+
+/// State of the external text-buffer workflow.
+#[derive(Debug, Clone, Default)]
+pub struct BufferState {
+    /// Path of `%TEMP%\mtt_rename_<uuid>.txt` while the editor owns it.
+    pub path: Option<PathBuf>,
+    /// Per-row validation errors from the last read-back.
+    pub errors: Vec<String>,
+    /// `true` while the editor process is running in the background.
+    pub running: bool,
+    /// Names read back from the buffer, aligned with `sources`.
+    pub names: Vec<String>,
+    /// Set by the modal when the user asks for the editor; the UI drains it.
+    pub request_open: bool,
+}
+
+impl BufferState {
+    /// `true` when the read-back names are usable for the current selection.
+    pub fn is_ready(&self, file_count: usize) -> bool {
+        !self.running && self.errors.is_empty() && self.names.len() == file_count
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct BatchRenameState {
     /// Ordered list of files to rename (user may reorder via drag).
@@ -82,6 +122,10 @@ pub struct BatchRenameState {
     pub padding: usize,
     /// Active drag-to-reorder state, `None` when idle.
     pub drag_state: Option<DragState>,
+    /// Which naming engine the modal shows.
+    pub mode: RenameMode,
+    /// External editor bookkeeping.
+    pub buffer: BufferState,
 }
 
 impl BatchRenameState {
@@ -104,7 +148,15 @@ impl BatchRenameState {
             step: 1,
             padding: 0,
             drag_state: None,
+            mode: RenameMode::Template,
+            buffer: BufferState::default(),
         }
+    }
+
+    /// True when the modal must read names from the edited buffer instead of
+    /// generating them from the template.
+    pub fn uses_buffer(&self) -> bool {
+        self.mode == RenameMode::Buffer
     }
 
     /// Returns `true` if any row in `preview` has a naming conflict.
@@ -118,6 +170,9 @@ impl BatchRenameState {
     /// - The generated destination path exists on disk, OR
     /// - another row in this same batch generates the same destination path.
     pub fn compute_preview(&self) -> Vec<PreviewRow> {
+        if self.uses_buffer() {
+            return self.compute_buffer_preview();
+        }
         struct PendingRow {
             source: PathBuf,
             old_name: String,
@@ -182,6 +237,54 @@ impl BatchRenameState {
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    /// Preview built from the names read back out of the editor buffer.
+    fn compute_buffer_preview(&self) -> Vec<PreviewRow> {
+        let mut rows: Vec<PreviewRow> = self
+            .sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| PreviewRow {
+                source: source.clone(),
+                old_name: source
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+                new_name: self
+                    .buffer
+                    .names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_default(),
+                conflict: self.buffer.names.get(index).is_none_or(String::is_empty),
+            })
+            .collect();
+
+        if self.buffer.names.len() != self.sources.len() {
+            // The buffer was not read back yet, or a row was deleted.
+            for row in &mut rows {
+                row.conflict = true;
+            }
+            return rows;
+        }
+
+        let plan = mtt_config_vim::bulk_rename::plan(&self.sources, &self.buffer.names);
+        for error in &plan.errors {
+            if let Some(row) = rows
+                .iter_mut()
+                .find(|row| error.starts_with(&format!("{}:", row.new_name)))
+            {
+                row.conflict = true;
+            } else {
+                // Structural error (count mismatch, reserved name): flag all.
+                for row in &mut rows {
+                    row.conflict = true;
+                }
+            }
+        }
+        rows
+    }
 
     fn build_new_name(&self, base: &str, num_str: &str, ext: &str) -> String {
         let ext_suffix = if ext.is_empty() {

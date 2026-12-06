@@ -1231,6 +1231,11 @@ xlsxviewer:
   selection_missing: "No cells with text selected"
   selection_too_large: "The selected range is too large to copy"
 batch_rename:
+  mode_template: "Template"
+  mode_buffer: "Vim / Text buffer"
+  buffer_open: "Open in editor…"
+  buffer_open_hint: "Edit one file name per line, save, then close the editor"
+  buffer_waiting: "Waiting for the editor to close…"
   title: "Batch Rename (%{count} files)"
   rename_order: "Rename order"
   preview: "Preview"

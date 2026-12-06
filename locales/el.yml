@@ -1229,6 +1229,11 @@ xlsxviewer:
   selection_missing: "Δεν υπάρχουν επιλεγμένα κελιά με κείμενο"
   selection_too_large: "Το επιλεγμένο εύρος είναι πολύ μεγάλο για αντιγραφή"
 batch_rename:
+  mode_template: "Πρότυπο"
+  mode_buffer: "Vim / Buffer κειμένου"
+  buffer_open: "Άνοιγμα στον επεξεργαστή…"
+  buffer_open_hint: "Επεξεργαστείτε ένα όνομα αρχείου ανά γραμμή, αποθηκεύστε και κλείστε"
+  buffer_waiting: "Αναμονή κλεισίματος του επεξεργαστή…"
   title: "Ομαδική Μετονομασία (%{count} αρχεία)"
   rename_order: "Σειρά μετονομασίας"
   preview: "Προεπισκότηση"

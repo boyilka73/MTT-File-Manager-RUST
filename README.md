@@ -8,7 +8,16 @@
 
 A native Windows file manager written in Rust: tabs, dual panes, indexed search, and previews for images, documents and video — no codec pack required, because libmpv ships with the app.
 
-This is my working fork. The upstream application is left alone; what I add on top is a separate layer of workspace crates — plugin sandbox, polyglot configuration, modal navigation, virtual filesystem — designed in [`ARCHITECTURE.md`](ARCHITECTURE.md) and built one stage at a time in [`TASKS.md`](TASKS.md).
+This is my working fork. The upstream application is left alone; what I add on top is a separate layer of workspace crates, each owning one bounded context:
+
+- `crates/plugin_host` — WASI 0.3 plugin sandbox on wasmtime 52: WIT contract `mtt:explorer@0.3.0`, streaming `cell-update` columns, fuel metering, default-deny permissions.
+- `crates/config_vim` — polyglot configuration (`config.cue` → `config.yaml` → `config.toml`) with a native CUE-subset evaluator, YAML anchors, bidirectional TOML and `notify`-based hot reload; plus the modal `VimStateMachine` and the cycle-safe text-buffer batch rename.
+- `crates/workspace_ui` — `Quadro-View` BSP pane tree (1–20 panes), saved workspaces and critically damped spring animations for 144 Hz+ displays.
+- `crates/vfs` — transparent archive / `.cue` image layer and the post-quantum `.mttvault` container.
+- `crates/semantic_search` — local semantic index on `mnestic` + `redb` (HNSW, BM25, relationship graph).
+- `crates/win_shell` — named-pipe IPC, `Win + E` interception and the dialog companion.
+
+The layer talks to the upstream UI through lock-free channels only: no disk I/O, archive work, Wasm execution or index queries ever run on the render thread.
 
 **Featured in [MakeUseOf](https://www.makeuseof.com/mtt-file-manager-alternative-to-windows-file-explorer/)** — the October 2026 article covers MTT File Manager v0.2.5.
 
@@ -36,12 +45,14 @@ This is my working fork. The upstream application is left alone; what I add on t
 
 ### Build status
 
+**Stage 2 of 8 complete.**
+
 | Stage | Scope | State |
 | --- | --- | --- |
 | 0 | Workspace split, `notify` 9, linker config | ✅ `cargo check --workspace` clean |
 | 1 | `wit/explorer.wit` + wasmtime 52 bindings (`crates/plugin_host`) | ✅ 13 tests |
-| 2 | Polyglot config + Vim engine (`crates/config_vim`) | ✅ shipped |
-| 3–8 | `Quadro-View`, Plugin Studio, VFS/vault, AI search, Win shell, release | 🚧 planned |
+| 2 | Polyglot config + Vim engine + text-buffer rename (`crates/config_vim`) | ✅ 43 tests, wired into the UI |
+| 3–8 | `Quadro-View` + `ThemeManager`, Plugin Studio, VFS/vault, AI search, Win shell, release | 🚧 planned |
 
 The upstream feature set below is untouched and still the best description of what the app does day to day.
 ## Download & Install (Windows)

@@ -13,6 +13,7 @@ mod quick_search;
 pub(crate) mod startup_cloak;
 mod startup_fonts;
 mod view_mode_input;
+pub mod vim_input;
 
 pub use input::*;
 pub use lifecycle::*;

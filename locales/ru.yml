@@ -1230,6 +1230,11 @@ xlsxviewer:
   selection_missing: "Не выбраны ячейки с текстом"
   selection_too_large: "Выбранный диапазон слишком велик для копирования"
 batch_rename:
+  mode_template: "Шаблон"
+  mode_buffer: "Vim / Текстовый буфер"
+  buffer_open: "Открыть в редакторе…"
+  buffer_open_hint: "Измените по одному имени в строке, сохраните и закройте редактор"
+  buffer_waiting: "Ожидание закрытия редактора…"
   title: "Пакетное переименование (файлов: %{count})"
   rename_order: "Порядок переименования"
   preview: "Предпросмотр"

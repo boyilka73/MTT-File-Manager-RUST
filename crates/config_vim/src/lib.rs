@@ -5,10 +5,23 @@
 //! filesystem VFS layer, or on plugin execution. The host application feeds it
 //! raw key events and translated `AppConfig` values.
 //!
-//! Realised in Этап 2: `config.cue` schema evaluator, YAML/TOML loaders,
-//! `notify`-based hot reload, `VimStateMachine`, `BulkRename`.
+//! * [`cue`] — native evaluator for the CUE subset used by `config.cue`.
+//! * [`config_store`] — `config.cue` -> `config.yaml` -> `config.toml` loader and
+//!   the `notify`-based hot reload.
+//! * [`vim`] — modal state machine and `:` command parser.
+//! * [`bulk_rename`] — text-buffer batch rename with cycle-safe ordering.
+
+pub mod bulk_rename;
+pub mod config_store;
+pub mod cue;
+pub mod vim;
 
 use serde::{Deserialize, Serialize};
+
+pub use bulk_rename::{RenamePlan, RenameRequest, RenameStep};
+pub use config_store::{profile_dir, ConfigEvent, ConfigStore, ConfigWatcher, LoadedConfig};
+pub use cue::Schema;
+pub use vim::{Direction, ExCommand, VimAction, VimInput, VimMode, VimStateMachine};
 
 /// Priority order used when several config files exist in the profile folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -52,6 +65,8 @@ pub enum ConfigError {
     },
     #[error("configuration violates a schema constraint: {0}")]
     Constraint(String),
+    #[error("cannot watch the configuration folder: {0}")]
+    Watcher(String),
 }
 
 /// Animation and refresh tuning from `ARCHITECTURE.md`.
@@ -88,11 +103,43 @@ impl MotionConfig {
     }
 }
 
+/// External editor used by the text-buffer batch rename.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EditorConfig {
+    /// `notepad.exe` or `code --wait`; the temp file path is appended.
+    pub command: String,
+}
+
+impl Default for EditorConfig {
+    fn default() -> Self {
+        Self {
+            command: config_store::DEFAULT_EDITOR.to_owned(),
+        }
+    }
+}
+
 /// Root configuration object shared by every module.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub motion: MotionConfig,
+    pub editor: EditorConfig,
+    /// Enables the modal input engine; the UI falls back to plain keys when off.
+    pub vim_enabled: bool,
+    /// Instruction budget granted to a single plugin call.
+    pub fuel: u64,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            motion: MotionConfig::default(),
+            editor: EditorConfig::default(),
+            vim_enabled: true,
+            fuel: 500_000,
+        }
+    }
 }
 
 impl AppConfig {
@@ -102,7 +149,7 @@ impl AppConfig {
             format: ConfigFormat::Toml,
             message: error.to_string(),
         })?;
-        config.motion.validate()?;
+        config.validate()?;
         Ok(config)
     }
 
@@ -112,6 +159,29 @@ impl AppConfig {
             format: ConfigFormat::Toml,
             message: error.to_string(),
         })
+    }
+
+    /// Cross-field invariants that no single schema can express.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        self.motion.validate()?;
+        if self.fuel < 10_000 {
+            return Err(ConfigError::Constraint(format!(
+                "fuel must be at least 10000, got {}",
+                self.fuel
+            )));
+        }
+        if self.fuel > 10_000_000 {
+            return Err(ConfigError::Constraint(format!(
+                "fuel must be at most 10000000, got {}",
+                self.fuel
+            )));
+        }
+        if self.editor.command.trim().is_empty() {
+            return Err(ConfigError::Constraint(
+                "editor.command must not be empty".to_owned(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -127,6 +197,7 @@ mod tests {
                 animation_speed: 1.5,
                 max_fps: 144,
             },
+            ..AppConfig::default()
         };
         let encoded = original.to_toml().expect("serialising a valid config");
         let decoded = AppConfig::from_toml(&encoded).expect("re-reading what we wrote");
@@ -140,8 +211,20 @@ mod tests {
     }
 
     #[test]
+    fn rejects_out_of_range_fuel() {
+        let parsed = AppConfig::from_toml("fuel = 999\n");
+        assert!(matches!(parsed, Err(ConfigError::Constraint(_))));
+    }
+
+    #[test]
     fn priority_starts_with_cue() {
         assert_eq!(ConfigFormat::PRIORITY[0], ConfigFormat::Cue);
         assert_eq!(ConfigFormat::Cue.file_name(), "config.cue");
+    }
+
+    #[test]
+    fn default_schema_compiles() {
+        let schema = Schema::parse(config_store::DEFAULT_SCHEMA).expect("built-in schema is valid");
+        assert!(!schema.fields.is_empty());
     }
 }

@@ -2,7 +2,7 @@
 //! drag-to-reorder, and conflict detection.
 
 use crate::app::batch_rename::{
-    BatchRenameState, DragState, NumberPosition, NumberSeparator, PreviewRow,
+    BatchRenameState, DragState, NumberPosition, NumberSeparator, PreviewRow, RenameMode,
 };
 use crate::app::state::ImageViewerApp;
 use crate::ui::theme;
@@ -25,6 +25,13 @@ const AUTO_SCROLL_SPEED: f32 = 8.0;
 /// Renders the batch rename modal.  Must be called every frame while
 /// `app.batch_rename_state` is `Some`.
 pub fn render_batch_rename_modal(app: &mut ImageViewerApp, ctx: &egui::Context) {
+    // Editor / apply results arrive asynchronously; drain them first so the
+    // preview below reflects the newest names.
+    if app.poll_buffer_editor() {
+        ctx.request_repaint();
+    }
+    app.poll_buffer_apply();
+
     let Some(state) = &app.batch_rename_state else {
         return;
     };
@@ -127,9 +134,27 @@ pub fn render_batch_rename_modal(app: &mut ImageViewerApp, ctx: &egui::Context) 
                     .color(theme::text_color(ui.ctx())),
             );
 
-            ui.add_space(14.0);
+            ui.add_space(10.0);
 
-            render_controls(ui, &mut state);
+            // Mode switch: template generator vs. external text buffer.
+            ui.horizontal(|ui| {
+                for mode in [RenameMode::Template, RenameMode::Buffer] {
+                    if ui
+                        .selectable_label(state.mode == mode, mode.display_name())
+                        .clicked()
+                    {
+                        state.mode = mode;
+                    }
+                }
+            });
+
+            ui.add_space(10.0);
+
+            if state.uses_buffer() {
+                render_buffer_controls(ui, &mut state);
+            } else {
+                render_controls(ui, &mut state);
+            }
 
             ui.add_space(6.0);
             ui.separator();
@@ -177,7 +202,12 @@ pub fn render_batch_rename_modal(app: &mut ImageViewerApp, ctx: &egui::Context) 
             ui.add_space(4.0);
 
             // ── Button row (right-aligned) ───────────────────────────────────
-            let apply_enabled = !state.name_template.is_empty() && valid_count > 0;
+            // Buffer mode additionally needs a clean read-back of every row.
+            let apply_enabled = if state.uses_buffer() {
+                state.buffer.is_ready(state.sources.len()) && valid_count > 0
+            } else {
+                !state.name_template.is_empty() && valid_count > 0
+            };
             let apply_label = t!("batch_rename.btn_rename", count = valid_count).to_string();
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -226,12 +256,67 @@ pub fn render_batch_rename_modal(app: &mut ImageViewerApp, ctx: &egui::Context) 
             } else if do_cancel {
                 app.batch_rename_state = None;
             }
+
+            // The editor launch is requested from inside the closure because the
+            // button needs `&mut state`; it starts after the state is restored.
+            let wants_editor = app
+                .batch_rename_state
+                .as_ref()
+                .is_some_and(|state| state.buffer.request_open);
+            if wants_editor {
+                if let Some(state) = app.batch_rename_state.as_mut() {
+                    state.buffer.request_open = false;
+                }
+                app.start_buffer_rename();
+            }
         });
 
     // If the user closed the window via the X button (title_bar is false, so this
     // only fires if something else sets open = false).
     if !open {
         app.batch_rename_state = None;
+    }
+}
+
+// ── Buffer controls ──────────────────────────────────────────────────────────
+
+/// Editor-backed naming: open the buffer, then read it back and apply.
+fn render_buffer_controls(ui: &mut egui::Ui, state: &mut BatchRenameState) {
+    ui.horizontal(|ui| {
+        let busy = state.buffer.running;
+        ui.add_enabled_ui(!busy, |ui| {
+            if ui
+                .button(t!("batch_rename.buffer_open").to_string())
+                .on_hover_text(t!("batch_rename.buffer_open_hint"))
+                .clicked()
+            {
+                state.buffer.request_open = true;
+            }
+        });
+        if busy {
+            ui.spinner();
+            ui.label(
+                RichText::new(t!("batch_rename.buffer_waiting"))
+                    .color(theme::secondary_text_color(ui.ctx())),
+            );
+        }
+    });
+
+    if let Some(path) = &state.buffer.path {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(path.display().to_string())
+                .monospace()
+                .small()
+                .color(theme::secondary_text_color(ui.ctx())),
+        );
+    }
+
+    if !state.buffer.errors.is_empty() {
+        ui.add_space(6.0);
+        for error in &state.buffer.errors {
+            ui.colored_label(Color32::from_rgb(220, 80, 80), RichText::new(error).small());
+        }
     }
 }
 

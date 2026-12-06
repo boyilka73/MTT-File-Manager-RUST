@@ -118,6 +118,10 @@ fn handle_delete_permanently_shortcut(
 }
 
 pub fn handle_input(app: &mut ImageViewerApp, ctx: &egui::Context) {
+    // Stage 2: drain hot-reload events before any key handling, so a config
+    // change takes effect on the same frame it is observed. Never blocks.
+    app.poll_config_reload();
+
     if app.command_palette.active {
         if ctx.input(|input| !input.events.is_empty()) {
             app.last_user_activity = std::time::Instant::now();
@@ -467,6 +471,9 @@ pub fn handle_input(app: &mut ImageViewerApp, ctx: &egui::Context) {
         user_active |= super::quick_search::handle_backspace(app, ctx);
         user_active |=
             super::navigation_input::handle_navigation_input(app, ctx, text_input_active);
+
+        // Modal status strip (`:` line, `/` pattern, `-- VISUAL --`).
+        super::vim_input::render_overlay(app, ctx);
 
         let consumed_preview_shortcut_action = handle_preview_shortcut_action(app, ctx);
         if consumed_preview_shortcut_action {

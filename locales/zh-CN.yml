@@ -1230,6 +1230,11 @@ xlsxviewer:
   selection_missing: "未选择包含文字的单元格"
   selection_too_large: "所选区域过大，无法复制"
 batch_rename:
+  mode_template: "模板"
+  mode_buffer: "Vim / 文本缓冲区"
+  buffer_open: "在编辑器中打开…"
+  buffer_open_hint: "每行一个文件名，保存后关闭编辑器"
+  buffer_waiting: "正在等待编辑器关闭…"
   title: "批量重命名（共%{count}个文件）"
   rename_order: "重命名顺序"
   preview: "预览"

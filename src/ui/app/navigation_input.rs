@@ -12,6 +12,12 @@ pub(super) fn handle_navigation_input(
         return false;
     }
 
+    // Modal (Vim) input runs first: in `Normal` mode the letter keys are
+    // commands, so they must never reach the type-ahead search below.
+    if super::vim_input::handle(app, ctx, text_input_active) {
+        return true;
+    }
+
     let input = read_navigation_input(&app.shortcuts, ctx, text_input_active);
     if input.back && app.can_go_back() {
         app.cancel_rectangle_selection();

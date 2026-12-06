@@ -24,6 +24,7 @@
 
 mod archive_activation;
 mod batch_rename_selection;
+pub(crate) mod buffer_rename;
 pub mod cleanup_ops;
 pub mod clipboard_ops;
 pub mod compression;
@@ -78,5 +79,6 @@ pub mod trait_impls;
 pub mod ui_rendering;
 mod view_mode;
 pub mod view_setup;
+mod vim_targets;
 pub mod watcher;
 pub mod window;

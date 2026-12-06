@@ -28,6 +28,14 @@ tokio = { version = "1.50", features = ["rt-multi-thread", "macros", "fs", "sync
 toml = "0.8"
 anyhow = "1.0"
 thiserror = "2.0"
+# Stage 2 (`crates/config_vim`): YAML with anchors/aliases sits between `config.cue`
+# and `config.toml`, so a `serde`-backed YAML codec is the least code to maintain.
+serde_yml = "0.0.13"
+# CUE-subset evaluation only needs a JSON value model to hand to `serde`; the
+# schema/constraint layer is written by hand in the crate (no Go FFI).
+serde_json = "1.0"
+uuid = { version = "1.19", features = ["v4"] }
+tempfile = "3.24"
 
 # WASI 0.3 plugin sandbox. `component-model-async` is the Wasmtime 52 feature
 # that actually enables WIT `async func` / `stream<T>`; it implies `async` and
@@ -113,6 +121,7 @@ yrs = "=0.27.3"
 mtt-search-protocol = { path = "crates/mtt-search-protocol" }
 mtt-mpv-thumbnail = { path = "crates/mtt-mpv-thumbnail" }
 mtt-copy-engine = { path = "crates/mtt-copy-engine" }
+mtt-config-vim = { path = "crates/config_vim" }
 bincode = { workspace = true }
 serde = { workspace = true }
 rust-i18n = "3"

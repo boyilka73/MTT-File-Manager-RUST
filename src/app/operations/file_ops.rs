@@ -509,6 +509,13 @@ impl ImageViewerApp {
             return;
         };
 
+        // Text-buffer mode goes through the cycle-safe plan from `config_vim`
+        // instead of the worker's template renamer.
+        if state.uses_buffer() {
+            self.apply_buffer_rename(state);
+            return;
+        }
+
         let preview = state.compute_preview();
         let hwnd = self.shell_op_hwnd();
         let renames: Vec<(PathBuf, String)> = preview

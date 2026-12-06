@@ -9,6 +9,10 @@ impl ImageViewerApp {
         let start = std::time::Instant::now();
         self.watch_current_folder();
 
+        // Stage 2: compile the profile config and arm hot reload. The loader
+        // touches the disk, so it runs here (once) rather than per frame.
+        self.bootstrap_config();
+
         let refresh = &self.drive_state.drive_info_refresh;
         if !self.navigation_state.is_computer_view
             && !refresh.is_pending(DriveInfoRefreshScope::Local)

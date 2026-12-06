@@ -12,6 +12,7 @@ pub mod cleanup_selection;
 pub mod cleanup_state;
 pub(crate) mod column_state;
 pub(crate) mod command_palette;
+pub(crate) mod config_bootstrap;
 pub mod copy_panel_state;
 pub mod default_file_manager_state;
 pub mod disk_analysis_duplicates;

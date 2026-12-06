@@ -468,6 +468,22 @@ pub struct ImageViewerApp {
     pub batch_rename_state: Option<crate::app::batch_rename::BatchRenameState>,
     pub(crate) folder_export: Option<crate::app::folder_export_state::FolderExportState>,
 
+    // VIM MODAL STATE (Stage 2, `crates/config_vim`)
+    /// Modal input engine plus its status strip.
+    pub vim_ui: crate::ui::app::vim_input::VimUiState,
+    /// Runtime configuration compiled from `config.cue`/`config.yaml`/`config.toml`.
+    pub app_config: mtt_config_vim::AppConfig,
+    /// Background hot-reload watcher for the profile folder.
+    pub(crate) config_watcher: Option<mtt_config_vim::ConfigWatcher>,
+    /// `true` mirrors `app_config.vim_enabled` for cheap per-frame checks.
+    pub vim_enabled: bool,
+    /// Result channel of a running external rename editor.
+    pub(crate) buffer_editor_receiver:
+        Option<std::sync::mpsc::Receiver<crate::app::operations::buffer_rename::EditorOutcome>>,
+    /// Result channel of the background rename application.
+    pub(crate) buffer_rename_receiver:
+        Option<std::sync::mpsc::Receiver<Result<usize, mtt_config_vim::ConfigError>>>,
+
     // SIDEBAR RENAME (inline in sidebar, not in main view)
     /// (drive_path, editable_label) for the inline drive editor.
     pub sidebar_renaming: Option<(String, String)>,

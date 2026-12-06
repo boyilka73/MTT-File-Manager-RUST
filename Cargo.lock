@@ -4085,9 +4085,16 @@ dependencies = [
 name = "mtt-config-vim"
 version = "0.2.15"
 dependencies = [
+ "dirs",
+ "notify",
  "serde",
+ "serde_json",
+ "serde_yml",
+ "tempfile",
  "thiserror 2.0.19",
+ "tokio",
  "toml 0.8.23",
+ "uuid",
 ]
 
 [[package]]
@@ -4134,6 +4141,7 @@ dependencies = [
  "lopdf",
  "lru",
  "memmap2",
+ "mtt-config-vim",
  "mtt-copy-engine",
  "mtt-mpv-thumbnail",
  "mtt-search-protocol",
@@ -4427,6 +4435,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cbd044e85df3d939d8e32a1c35a3b737c7d0a4eeb7acd737bd207644e00f4e5f"
 dependencies = [
  "bitflags 2.13.1",
+]
+
+[[package]]
+name = "noyalib"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e493c05128df7a83b9676b709d590e0ebc285c7ed3152bc679668e8c1e506af5"
+dependencies = [
+ "indexmap",
+ "memchr",
+ "rustc-hash 2.1.1",
+ "serde",
+ "smallvec",
 ]
 
 [[package]]
@@ -6312,6 +6333,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_yml"
+version = "0.0.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "909764a65f86829ccdb5eea9ab355843aa02c019a7bfd47465092953565caa05"
+dependencies = [
+ "noyalib",
+ "serde",
+]
+
+[[package]]
 name = "sevenz-rust"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7420,6 +7451,7 @@ version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2e054861b4bd027cd373e18e8d8d8e6548085000e41290d95ce0c373a654b4a"
 dependencies = [
+ "getrandom 0.3.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",

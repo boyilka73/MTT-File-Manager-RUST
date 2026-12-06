@@ -1231,6 +1231,11 @@ xlsxviewer:
   selection_missing: "Nenhuma célula com texto selecionada"
   selection_too_large: "O intervalo selecionado é grande demais para copiar"
 batch_rename:
+  mode_template: "Modelo"
+  mode_buffer: "Vim / Buffer de texto"
+  buffer_open: "Abrir no editor…"
+  buffer_open_hint: "Edite um nome de arquivo por linha, salve e feche o editor"
+  buffer_waiting: "Aguardando o editor fechar…"
   title: "Renomear em Lote (%{count} arquivos)"
   rename_order: "Ordem de renomeação"
   preview: "Prévia"
