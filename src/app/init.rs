@@ -824,6 +824,9 @@ impl ImageViewerApp {
             in_inactive_panel_context: false,
             suppress_file_panel_keyboard: false,
 
+            // QUADRO-VIEW (Stage 3): раскладка, пружины, темы и правила.
+            workspace: crate::app::workspace_state::WorkspaceUiState::default(),
+
             // FOLDER SIZE CALCULATOR
             folder_size_state: build_folder_size_state(
                 copy_runtime.delete_activity.clone(),
@@ -1251,6 +1254,11 @@ impl ImageViewerApp {
                 );
             }
         }
+
+        // Этап 3: цветовые правила и тема из профиля — до первого кадра.
+        app.workspace.load_color_rules();
+        app.workspace.restore_theme();
+        app.workspace.restore();
 
         app
     }

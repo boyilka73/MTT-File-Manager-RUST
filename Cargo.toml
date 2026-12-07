@@ -36,6 +36,10 @@ serde_yml = "0.0.13"
 serde_json = "1.0"
 uuid = { version = "1.19", features = ["v4"] }
 tempfile = "3.24"
+# Stage 3 (`crates/workspace_ui`): `globset` matches file masks in bulk and
+# `regex` covers the free-form name patterns; both are already in the graph.
+globset = "0.4"
+regex = "1.12"
 
 # WASI 0.3 plugin sandbox. `component-model-async` is the Wasmtime 52 feature
 # that actually enables WIT `async func` / `stream<T>`; it implies `async` and
@@ -85,6 +89,9 @@ image = { version = "0.25", features = ["webp", "gif"] }
 memmap2 = "0.9"
 thiserror = { workspace = true }
 tempfile = "3.10"
+# Этап 3: BSP-мультипанель, пружины, цветовые правила и темы.
+mtt-workspace-ui = { path = "crates/workspace_ui" }
+toml = { workspace = true }
 rusqlite = { version = "0.32", features = ["bundled"] }
 webp = "0.3"  # For lossy WebP compression with quality control
 

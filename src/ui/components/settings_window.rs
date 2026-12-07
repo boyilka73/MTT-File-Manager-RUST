@@ -267,6 +267,12 @@ pub fn render_settings_window(
                                             let tag_output = crate::ui::components::tag_settings::render_tag_settings_section(ui, app);
                                             tags_changed |= tag_output.show_tags_changed;
                                         }
+                                        SettingsSection::ColorFilters => {
+                                            crate::ui::components::color_filter_settings::render_color_filter_settings(ui, app);
+                                        }
+                                        SettingsSection::Themes => {
+                                            crate::ui::components::theme_settings::render_theme_settings_page(ui, app);
+                                        }
                                         SettingsSection::Organizer => {
                                             crate::ui::components::organizer_settings::render_organizer_settings_section(ui, app);
                                         }
@@ -368,6 +374,20 @@ fn render_settings_sidebar(ui: &mut egui::Ui, active_section: &mut SettingsSecti
         *active_section == SettingsSection::Tags,
     ) {
         *active_section = SettingsSection::Tags;
+    }
+    if settings_ui::nav_item(
+        ui,
+        &t!("settings.color_filters"),
+        *active_section == SettingsSection::ColorFilters,
+    ) {
+        *active_section = SettingsSection::ColorFilters;
+    }
+    if settings_ui::nav_item(
+        ui,
+        &t!("settings.themes_page"),
+        *active_section == SettingsSection::Themes,
+    ) {
+        *active_section = SettingsSection::Themes;
     }
     if settings_ui::nav_item(
         ui,

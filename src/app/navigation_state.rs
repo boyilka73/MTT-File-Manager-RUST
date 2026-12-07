@@ -56,6 +56,8 @@ pub enum SettingsSection {
     Graphics,
     Shortcuts,
     Tags,
+    ColorFilters,
+    Themes,
     Organizer,
     VirtualDrives,
     About,

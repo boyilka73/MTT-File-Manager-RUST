@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 mod loading_state;
 mod panel_focus;
+mod quadro;
 
 // M-12: Per-frame cache for "current folder" FileEntry (when no file is selected).
 // Keyed by (current_path, modified_hint, created_hint, drive_info_epoch);
@@ -635,7 +636,9 @@ pub(super) fn render_central_panel_layout(app: &mut ImageViewerApp, root_ui: &mu
             // CLIP FIX: Ensure central panel content cannot overflow into sidebars.
             ui.set_clip_rect(ui.max_rect());
 
-            if app.dual_panel_enabled {
+            if app.workspace.enabled {
+                quadro::render(app, ui);
+            } else if app.dual_panel_enabled {
                 render_dual_panel(app, ui);
             } else {
                 let panel = app.dual_panel_active;

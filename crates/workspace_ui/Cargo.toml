@@ -1,6 +1,6 @@
 [package]
 name = "mtt-workspace-ui"
-description = "BSP multi-pane workspace layout, spring animations and colour rules for MTT File Manager"
+description = "BSP multi-pane workspace layout, spring animations, colour rules and theme manager for MTT File Manager"
 version.workspace = true
 rust-version.workspace = true
 edition = "2021"
@@ -9,7 +9,16 @@ license = "MIT"
 [dependencies]
 thiserror = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 toml = { workspace = true }
+serde_yml = { workspace = true }
+globset = { workspace = true }
+regex = { workspace = true }
+# CUE-схема токенов темы живёт в `crates/config_vim`.
+mtt-config-vim = { path = "../config_vim" }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

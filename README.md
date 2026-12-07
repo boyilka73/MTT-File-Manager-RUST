@@ -45,14 +45,15 @@ The layer talks to the upstream UI through lock-free channels only: no disk I/O,
 
 ### Build status
 
-**Stage 2 of 8 complete.**
+**Stage 3 of 8 complete.**
 
 | Stage | Scope | State |
 | --- | --- | --- |
 | 0 | Workspace split, `notify` 9, linker config | ✅ `cargo check --workspace` clean |
 | 1 | `wit/explorer.wit` + wasmtime 52 bindings (`crates/plugin_host`) | ✅ 13 tests |
 | 2 | Polyglot config + Vim engine + text-buffer rename (`crates/config_vim`) | ✅ 43 tests, wired into the UI |
-| 3–8 | `Quadro-View` + `ThemeManager`, Plugin Studio, VFS/vault, AI search, Win shell, release | 🚧 planned |
+| 3 | `Quadro-View` BSP layout, spring engine, color rules, `ThemeManager` (`crates/workspace_ui`) | ✅ 77 tests, wired into the UI |
+| 4–8 | Plugin Studio, VFS/vault, AI search, Win shell, release | 🚧 planned |
 
 The upstream feature set below is untouched and still the best description of what the app does day to day.
 ## Download & Install (Windows)

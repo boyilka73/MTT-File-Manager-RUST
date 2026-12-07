@@ -1,6 +1,7 @@
 use crate::app::dual_panel::ActivePanel;
 use crate::app::state::{
     ImageViewerApp, InactiveItemsRebuildRegistry, InactiveItemsRebuildResult, ItemsRebuildResult,
+    RebuildSlot,
 };
 use crate::application::sorting;
 use eframe::egui;
@@ -18,14 +19,14 @@ const MAX_EAGER_NON_USN_FOLDER_COVER_REVALIDATIONS: usize = 96;
 struct InactiveRebuildSlotGuard {
     registry: Arc<InactiveItemsRebuildRegistry>,
     tab_id: usize,
-    panel: ActivePanel,
+    slot: RebuildSlot,
     armed: bool,
 }
 
 impl Drop for InactiveRebuildSlotGuard {
     fn drop(&mut self) {
         if self.armed {
-            self.registry.finish(self.tab_id, self.panel);
+            self.registry.finish(self.tab_id, self.slot);
         }
     }
 }
@@ -246,14 +247,29 @@ impl ImageViewerApp {
         tab_id: usize,
         panel: ActivePanel,
     ) -> bool {
-        self.inactive_final_items_rebuild_pending = true;
-        if !self
-            .inactive_items_rebuild_registry
-            .try_begin(tab_id, panel)
-        {
+        if self.workspace.enabled && self.in_inactive_panel_context {
+            let pane = self.workspace.active_pane;
+            return self.spawn_pane_items_rebuild_job(tab_id, pane);
+        }
+        self.spawn_rebuild_slot(tab_id, RebuildSlot::dual(panel), None)
+    }
+
+    /// Пересборка списка для конкретной панели `Quadro-View`.
+    pub(super) fn spawn_pane_items_rebuild_job(&mut self, tab_id: usize, pane: u32) -> bool {
+        self.spawn_rebuild_slot(tab_id, RebuildSlot::pane(pane), Some(pane))
+    }
+
+    /// Общая часть: снимает подпись панели и отдаёт фильтрацию фоновому потоку.
+    fn spawn_rebuild_slot(
+        &mut self,
+        tab_id: usize,
+        slot: RebuildSlot,
+        pane: Option<u32>,
+    ) -> bool {
+        if !self.inactive_items_rebuild_registry.try_begin(tab_id, slot) {
             return false;
         }
-        self.inactive_final_items_rebuild_pending = false;
+        let panel = self.dual_panel_active.other();
 
         let generation = self.generation;
         let signature = self.current_items_rebuild_signature();
@@ -282,7 +298,7 @@ impl ImageViewerApp {
             let mut slot_guard = InactiveRebuildSlotGuard {
                 registry: rebuild_registry,
                 tab_id,
-                panel,
+                slot,
                 armed: true,
             };
             let result_items = match sorting::filter_items_opt_with_tags(
@@ -323,6 +339,7 @@ impl ImageViewerApp {
                 .send(InactiveItemsRebuildResult {
                     tab_id,
                     panel,
+                    pane,
                     generation,
                     items: result_items,
                     total_items,
@@ -485,7 +502,7 @@ mod tests {
         InactiveRebuildSlotGuard,
     };
     use crate::app::dual_panel::ActivePanel;
-    use crate::app::state::InactiveItemsRebuildRegistry;
+    use crate::app::state::{InactiveItemsRebuildRegistry, RebuildSlot};
     use std::sync::Arc;
 
     #[test]
@@ -509,12 +526,12 @@ mod tests {
     fn inactive_rebuild_registry_suppresses_concurrent_spawn_for_same_panel() {
         let registry = InactiveItemsRebuildRegistry::default();
 
-        assert!(registry.try_begin(7, ActivePanel::Right));
-        assert!(!registry.try_begin(7, ActivePanel::Right));
-        assert!(registry.try_begin(7, ActivePanel::Left));
+        assert!(registry.try_begin(7, RebuildSlot::dual(ActivePanel::Right)));
+        assert!(!registry.try_begin(7, RebuildSlot::dual(ActivePanel::Right)));
+        assert!(registry.try_begin(7, RebuildSlot::dual(ActivePanel::Left)));
 
-        registry.finish(7, ActivePanel::Right);
-        assert!(registry.try_begin(7, ActivePanel::Right));
+        registry.finish(7, RebuildSlot::dual(ActivePanel::Right));
+        assert!(registry.try_begin(7, RebuildSlot::dual(ActivePanel::Right)));
     }
 
     #[test]
@@ -522,24 +539,34 @@ mod tests {
         let registry = InactiveItemsRebuildRegistry::default();
 
         for tab_id in 0..8 {
-            assert!(registry.try_begin(tab_id, ActivePanel::Left));
-            assert!(registry.try_begin(tab_id, ActivePanel::Right));
+            assert!(registry.try_begin(tab_id, RebuildSlot::dual(ActivePanel::Left)));
+            assert!(registry.try_begin(tab_id, RebuildSlot::dual(ActivePanel::Right)));
         }
-        assert!(!registry.try_begin(8, ActivePanel::Left));
+        assert!(!registry.try_begin(8, RebuildSlot::dual(ActivePanel::Left)));
 
-        registry.finish(0, ActivePanel::Left);
-        assert!(registry.try_begin(8, ActivePanel::Left));
+        registry.finish(0, RebuildSlot::dual(ActivePanel::Left));
+        assert!(registry.try_begin(8, RebuildSlot::dual(ActivePanel::Left)));
+    }
+
+    #[test]
+    fn quadro_pane_slot_does_not_collide_with_dual_slots() {
+        let registry = InactiveItemsRebuildRegistry::default();
+
+        assert!(registry.try_begin(3, RebuildSlot::dual(ActivePanel::Left)));
+        assert!(registry.try_begin(3, RebuildSlot::pane(0)));
+        assert!(!registry.try_begin(3, RebuildSlot::pane(0)));
+        assert!(registry.try_begin(3, RebuildSlot::pane(1)));
     }
 
     #[test]
     fn inactive_rebuild_guard_releases_slot_after_worker_panic() {
         let registry = Arc::new(InactiveItemsRebuildRegistry::default());
-        assert!(registry.try_begin(7, ActivePanel::Right));
+        assert!(registry.try_begin(7, RebuildSlot::dual(ActivePanel::Right)));
 
         drop(InactiveRebuildSlotGuard {
             registry: registry.clone(),
             tab_id: 7,
-            panel: ActivePanel::Right,
+            slot: RebuildSlot::dual(ActivePanel::Right),
             armed: true,
         });
 

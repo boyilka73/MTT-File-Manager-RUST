@@ -208,7 +208,22 @@ pub(super) fn render_list_item(
         let text_color = if selected {
             crate::ui::theme::selection_text_color(ui.ctx())
         } else {
-            crate::ui::theme::text_color(ui.ctx())
+            // Этап 3: правило раскраски применяется к невыделенным строкам.
+            let accent = crate::ui::theme::text_color(ui.ctx());
+            let input = mtt_workspace_ui::RuleInput {
+                name: &item.name,
+                size: item.size,
+                is_dir: item.is_dir,
+                hidden: item.is_hidden,
+                system: false,
+                git: mtt_workspace_ui::GitStatus::Clean,
+                modified: item.modified,
+                now: ctx.rule_now_secs,
+            };
+            match ctx.color_rules.color_for(&input) {
+                Some([r, g, b]) => Color32::from_rgb(r, g, b),
+                None => accent,
+            }
         }
         .gamma_multiply(opacity);
         let secondary = if selected {

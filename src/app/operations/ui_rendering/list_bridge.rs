@@ -536,6 +536,8 @@ impl ImageViewerApp {
             col_status_width,
             tag_assignments: self.tag_assignments_normalized.as_ref(),
             tag_definitions: &self.tag_definitions,
+            color_rules: &self.workspace.color_rules,
+            rule_now_secs: mtt_workspace_ui::now_secs(),
             compact,
         };
 

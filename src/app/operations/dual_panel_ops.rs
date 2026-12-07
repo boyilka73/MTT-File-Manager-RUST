@@ -3,7 +3,7 @@
 mod transfers;
 
 use crate::app::dual_panel::{ActivePanel, PanelSnapshot};
-use crate::app::state::ImageViewerApp;
+use crate::app::state::{ImageViewerApp, RebuildSlot};
 use crate::tabs::DualPanelTabs;
 
 impl ImageViewerApp {
@@ -152,7 +152,7 @@ impl ImageViewerApp {
         let incoming_panel = self.dual_panel_active.other();
         let inactive_rebuild_in_flight = self
             .inactive_items_rebuild_registry
-            .contains(active_tab_id, incoming_panel);
+            .contains(active_tab_id, RebuildSlot::dual(incoming_panel));
         inactive_snapshot.apply_to(self);
         // Re-evaluate the restored panel's folder lock without resetting
         // saved unlocked view settings from its panel snapshot.

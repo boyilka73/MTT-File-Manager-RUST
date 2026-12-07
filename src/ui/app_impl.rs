@@ -309,6 +309,16 @@ impl eframe::App for ImageViewerApp {
         } else {
             self.run_deferred_post_load_visual_work();
         }
+        // Этап 3: пружины шагаются реальным dt; repaint просим только пока они живы.
+        let dt = ctx.input(|input| input.stable_dt).clamp(0.0, 0.1);
+        self.workspace.apply_motion(
+            self.app_config.motion.animations_enabled,
+            self.app_config.motion.animation_speed,
+        );
+        self.workspace.step_springs(dt);
+        if self.workspace.springs.has_active_animations() {
+            ctx.request_repaint();
+        }
         crate::app::tab_transfer::restore_ready_scroll(self);
     }
 

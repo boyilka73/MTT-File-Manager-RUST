@@ -381,6 +381,75 @@ impl PanelSnapshot {
         }
     }
 
+    /// Snapshot for a pane that has never been rendered yet.
+    ///
+    /// Used by `Quadro-View` when a new pane appears: it starts on the
+    /// "This PC" view and loads its folder on the first render.
+    pub(crate) fn blank_for_pane(pane_id: u32) -> Self {
+        let path = COMPUTER_VIEW_ID.to_string();
+        let layout = LayoutState::default();        Self {
+            path: path.clone(),
+            current_folder_modified_hint: None,
+            current_folder_created_hint: None,
+            path_input: path.clone(),
+            is_computer_view: true,
+            is_recycle_bin_view: false,
+            navigation: NavigationHistory::new(path.clone()),
+            items: Arc::new(Vec::new()),
+            all_items: Arc::new(Vec::new()),
+            items_revision: 0,
+            items_snapshot_compact: false,
+            total_items: 0,
+            is_loading_folder: false,
+            folder_load_error: None,
+            selected_item: None,
+            selected_file: None,
+            multi_selection: FxHashSet::default(),
+            selection_anchor: None,
+            rectangle_selection_state: None,
+            view_mode: ViewMode::Grid,
+            sort_mode: SortMode::Name,
+            sort_descending: false,
+            folders_position: FoldersPosition::First,
+            group_mode: crate::domain::file_entry::GroupMode::None,
+            group_descending: false,
+            group_projection: Arc::new(Default::default()),
+            collapsed_groups_by_context: Default::default(),
+            current_folder_locked: false,
+            list_column_widths: PanelListColumnWidths::from_layout(&layout),
+            pending_list_column_autofit: true,
+            miller_columns: Default::default(),
+            scroll_offset_y: 0.0,
+            scroll_offset_x: 0.0,
+            last_scroll_offset: 0.0,
+            last_scroll_time: Instant::now(),
+            scroll_to_selected: false,
+            visible_index_range: None,
+            visible_paths_cache: FxHashSet::default(),
+            visible_group_paths: Vec::new(),
+            visible_range_cached: None,
+            search_query: String::new(),
+            active_tag_filter: None,
+            selected_thumbnail: None,
+            selected_metadata: None,
+            selected_gif: None,
+            loaded_path: String::new(),
+            renaming_state: None,
+            focus_rename: false,
+            generation: u64::from(pane_id).wrapping_add(1) as usize,
+            current_generation: Arc::new(AtomicUsize::new(0)),
+            folder_load_generation: Arc::new(AtomicUsize::new(0)),
+            pending_all_items_clear: false,
+            hold_visible_items_until_load_complete: false,
+            pending_items_rebuild: false,
+            pending_items_count: 0,
+            inactive_final_items_rebuild_pending: false,
+            loading_started_at: Instant::now(),
+            last_items_rebuild: Instant::now(),
+            stale_items_snapshot: None,
+        }
+    }
+
     /// Restore this snapshot into the app's main fields.
     pub fn apply_to(mut self, app: &mut crate::app::state::ImageViewerApp) {
         self.restore_items_snapshot();

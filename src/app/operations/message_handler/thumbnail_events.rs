@@ -59,6 +59,17 @@ impl ImageViewerApp {
         } else {
             None
         };
+        // `Quadro-View`: поколение -> панель, кроме активной.
+        let quadro_pane_generations: Vec<(usize, u32)> = if self.workspace.enabled {
+            self.workspace
+                .panels
+                .iter()
+                .filter(|(id, _)| **id != self.workspace.active_pane)
+                .map(|(id, panel)| (panel.generation, *id))
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let mut saw_end_of_load = false;
         let mut processed_batches = 0usize;
@@ -69,6 +80,9 @@ impl ImageViewerApp {
         // Collect batches destined for the inactive panel (processed after the loop)
         let mut inactive_batches: Vec<Vec<FileEntry>> = Vec::new();
         let mut inactive_saw_end = false;
+        // `Quadro-View`: батчи по панелям.
+        let mut quadro_batches: Vec<(u32, Vec<FileEntry>)> = Vec::new();
+        let mut quadro_ends: Vec<u32> = Vec::new();
 
         while processed_batches < MAX_FILE_BATCHES_PER_FRAME {
             if stream_start.elapsed() >= std::time::Duration::from_millis(FILE_BATCH_BUDGET_MS) {
@@ -108,6 +122,18 @@ impl ImageViewerApp {
                                 self.last_items_rebuild = Instant::now();
                                 ctx.request_repaint();
                             }
+                        }
+                    } else if let Some((_, pane)) = quadro_pane_generations
+                        .iter()
+                        .find(|(generation, _)| *generation == gen_id)
+                    {
+                        // ── Панель Quadro-View ──
+                        if new_batch.is_empty() {
+                            if !quadro_ends.contains(pane) {
+                                quadro_ends.push(*pane);
+                            }
+                        } else {
+                            quadro_batches.push((*pane, new_batch));
                         }
                     } else if let Some(ig) = inactive_gen {
                         if gen_id == ig {
@@ -153,6 +179,19 @@ impl ImageViewerApp {
             );
         } else if process_visual_results {
             self.maybe_rebuild_inactive_panel_items(ctx);
+        }
+
+        // Process `Quadro-View` pane batches, each through its own pane state.
+        if !quadro_batches.is_empty() || !quadro_ends.is_empty() {
+            self.apply_quadro_panel_batches(
+                quadro_batches,
+                quadro_ends,
+                ctx,
+                process_visual_results,
+            );
+        }
+        if process_visual_results {
+            self.maybe_rebuild_quadro_panel_items(ctx);
         }
 
         let t_rebuild = Instant::now();
@@ -227,6 +266,54 @@ impl ImageViewerApp {
         t_sizes
     }
 
+    /// Достраивает небольшие списки панелей `Quadro-View` в текущем кадре.
+    fn maybe_rebuild_quadro_panel_items(&mut self, ctx: &egui::Context) {
+        if !self.workspace.enabled {
+            return;
+        }
+        let panes: Vec<u32> = self
+            .workspace
+            .panels
+            .iter()
+            .filter(|(id, panel)| **id != self.workspace.active_pane && panel.pending_items_rebuild)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut rebuilt_any = false;
+        for pane in panes {
+            let rebuilt = crate::app::workspace_state::with_pane(self, pane, |app| {
+                if !app.pending_items_rebuild
+                    || (app.hold_visible_items_until_load_complete && app.is_loading_folder)
+                {
+                    return false;
+                }
+                let tab_id = app.tab_manager.active().id;
+                let slot = crate::app::state::RebuildSlot::pane(pane);
+                let rebuild_in_flight = app.inactive_items_rebuild_registry.contains(tab_id, slot);
+                if super::thumbnail_rebuild::should_spawn_inactive_items_rebuild(
+                    app.all_items.len(),
+                    rebuild_in_flight,
+                ) {
+                    app.spawn_pane_items_rebuild_job(tab_id, pane);
+                    return false;
+                }
+                if !super::thumbnail_rebuild::should_inline_inactive_items_rebuild(
+                    app.all_items.len(),
+                ) {
+                    return false;
+                }
+                app.filter_items();
+                app.pending_items_rebuild = false;
+                app.pending_items_count = 0;
+                app.last_items_rebuild = Instant::now();
+                true
+            });
+            rebuilt_any |= rebuilt;
+        }
+        if rebuilt_any {
+            ctx.request_repaint();
+        }
+    }
+
     fn apply_folder_load_error_to_current_panel(&mut self, failure: FolderLoadError) {
         log::warn!(
             "[FOLDER-LOADING] Current folder load failed: kind={:?} path={} message={:?}",
@@ -254,6 +341,26 @@ impl ImageViewerApp {
 
         while let Ok((gen_id, failure)) = self.folder_load_failure_receiver.try_recv() {
             if gen_id != self.generation {
+                // Панель Quadro-View со своим поколением.
+                if let Some(pane) = self.workspace.pane_for_generation(gen_id) {
+                    let mut handled_pane = false;
+                    crate::app::workspace_state::with_pane(self, pane, |app| {
+                        let current_path =
+                            std::path::PathBuf::from(&app.navigation_state.current_path);
+                        if Self::normalize_for_match(&failure.path)
+                            == Self::normalize_for_match(&current_path)
+                        {
+                            app.apply_folder_load_error_to_current_panel(failure.clone());
+                            handled_pane = true;
+                        }
+                    });
+                    if handled_pane {
+                        self.maybe_clear_pending_deletions();
+                        ctx.request_repaint();
+                        handled_current = true;
+                    }
+                    continue;
+                }
                 let inactive_gen = self
                     .dual_panel_inactive_state
                     .as_ref()
@@ -406,7 +513,12 @@ impl ImageViewerApp {
 
             let tab_id = app.tab_manager.active().id;
             let panel = app.dual_panel_active.other();
-            let rebuild_in_flight = app.inactive_items_rebuild_registry.contains(tab_id, panel);
+            let slot = if app.workspace.enabled && app.in_inactive_panel_context {
+                crate::app::state::RebuildSlot::pane(app.workspace.active_pane)
+            } else {
+                crate::app::state::RebuildSlot::dual(panel)
+            };
+            let rebuild_in_flight = app.inactive_items_rebuild_registry.contains(tab_id, slot);
             if super::thumbnail_rebuild::should_spawn_inactive_items_rebuild(
                 app.all_items.len(),
                 rebuild_in_flight,
@@ -432,6 +544,78 @@ impl ImageViewerApp {
 
         if rebuilt {
             ctx2.request_repaint();
+        }
+    }
+
+    /// Применяет пачки файлов к панелям `Quadro-View` по их поколениям.
+    fn apply_quadro_panel_batches(
+        &mut self,
+        batches: Vec<(u32, Vec<FileEntry>)>,
+        ended: Vec<u32>,
+        ctx: &egui::Context,
+        process_visual_results: bool,
+    ) {
+        let mut panes: Vec<u32> = Vec::new();
+        for (pane, _) in &batches {
+            if !panes.contains(pane) {
+                panes.push(*pane);
+            }
+        }
+        for pane in &ended {
+            if !panes.contains(pane) {
+                panes.push(*pane);
+            }
+        }
+
+        let mut rebuilt_any = false;
+        for pane in panes {
+            let pane_batches: Vec<Vec<FileEntry>> = batches
+                .iter()
+                .filter(|(id, _)| *id == pane)
+                .map(|(_, batch)| batch.clone())
+                .collect();
+            let pane_ended = ended.contains(&pane);
+            let pane_rebuilt = crate::app::workspace_state::with_pane(self, pane, |app| {
+                for batch in pane_batches {
+                    if app.pending_all_items_clear {
+                        app.capture_stale_items_snapshot();
+                        app.all_items_mut().clear();
+                        app.pending_all_items_clear = false;
+                    }
+                    app.pending_items_count = app.pending_items_count.saturating_add(batch.len());
+                    app.pending_items_rebuild = true;
+                    app.all_items_mut().extend(batch);
+                }
+                if !pane_ended {
+                    return false;
+                }
+                app.is_loading_folder = false;
+                if app.pending_all_items_clear {
+                    app.capture_stale_items_snapshot();
+                    app.all_items_mut().clear();
+                    app.pending_all_items_clear = false;
+                }
+                app.hold_visible_items_until_load_complete = false;
+                app.loaded_path = app.navigation_state.current_path.clone();
+                if super::thumbnail_rebuild::should_inline_inactive_items_rebuild(
+                    app.all_items.len(),
+                ) {
+                    app.filter_items();
+                    app.pending_items_rebuild = false;
+                    app.pending_items_count = 0;
+                    app.inactive_final_items_rebuild_pending = false;
+                    return true;
+                }
+                let tab_id = app.tab_manager.active().id;
+                app.pending_items_rebuild = true;
+                app.spawn_pane_items_rebuild_job(tab_id, pane);
+                false
+            });
+            rebuilt_any |= pane_rebuilt;
+        }
+        let _ = process_visual_results;
+        if !batches.is_empty() || !ended.is_empty() || rebuilt_any {
+            ctx.request_repaint();
         }
     }
 }

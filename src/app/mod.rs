@@ -62,6 +62,8 @@ pub mod tab_transfer;
 pub mod ui_state;
 #[cfg(feature = "online-updates")]
 pub(crate) mod update_state;
+// Этап 3: состояние Quadro-View (раскладка, пружины, темы, правила).
+pub mod workspace_state;
 
 // Re-export navigation module for easy access
 pub use operations::navigation;

@@ -93,6 +93,10 @@ pub struct ListViewContext<'a> {
     pub col_status_width: &'a mut f32,
     pub tag_assignments: &'a rustc_hash::FxHashMap<String, Vec<i64>>,
     pub tag_definitions: &'a rustc_hash::FxHashMap<i64, FileTag>,
+    /// Этап 3: правила раскраски строк из настроек.
+    pub color_rules: &'a mtt_workspace_ui::CompiledColorRules,
+    /// Время кадра в секундах UNIX_EPOCH для правил свежести.
+    pub rule_now_secs: u64,
     /// Name-only mode used by Miller columns; does not alter the saved details layout.
     pub compact: bool,
 }

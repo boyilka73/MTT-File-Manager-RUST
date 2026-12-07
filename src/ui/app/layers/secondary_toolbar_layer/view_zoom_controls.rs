@@ -93,6 +93,26 @@ pub(super) fn render_view_and_zoom_controls(ui: &mut egui::Ui, app: &mut ImageVi
             app.dual_panel_toggle();
         }
     }
+    // `Quadro-View`: сетка панелей с пружинами и сохранением сессии.
+    {
+        let quadro_active = app.workspace.enabled;
+        let tooltip_text = if quadro_active {
+            t!("secondary_toolbar.quadro_disable")
+        } else {
+            t!("secondary_toolbar.quadro_enable")
+        };
+        if widgets::toggle_icon_button(
+            ui,
+            &mut app.svg_icon_manager,
+            "view_grid",
+            quadro_active,
+            &tooltip_text,
+        )
+        .clicked()
+        {
+            crate::app::workspace_state::toggle_quadro(app, !quadro_active);
+        }
+    }
 
     ui.separator();
 

@@ -249,8 +249,8 @@ fn run_editor(command: &str, path: &std::path::Path) -> EditorOutcome {
 
 /// Buffer path used by the tests.
 #[cfg(test)]
-fn buffer_path_for_test() -> PathBuf {
-    PathBuf::from("mtt_rename_test.txt")
+fn buffer_path_for_test() -> std::path::PathBuf {
+    std::path::PathBuf::from("mtt_rename_test.txt")
 }
 
 #[cfg(test)]

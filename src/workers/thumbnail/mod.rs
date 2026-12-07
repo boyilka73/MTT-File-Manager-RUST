@@ -24,17 +24,22 @@ pub use types::{ThumbnailPriority, ThumbnailRequest};
 pub use worker::spawn_thumbnail_workers;
 pub(crate) use worker::{available_cpu_count, compute_thumbnail_worker_count};
 
-/// Generations accepted by visual workers for the two currently visible
-/// physical panels. Updated together so switching panel focus never briefly
-/// invalidates work for the other visible panel.
+/// Generations accepted by visual workers for all currently visible panels.
+/// Updated together so switching focus never briefly invalidates work for the
+/// other visible panels (2 panes in dual mode, up to 20 in Quadro-View).
 #[derive(Default)]
 pub struct ThumbnailGenerationGate {
-    visible: parking_lot::RwLock<[usize; 2]>,
+    visible: parking_lot::RwLock<Vec<usize>>,
 }
 
 impl ThumbnailGenerationGate {
     pub fn set_visible_generations(&self, active: usize, inactive: usize) {
-        *self.visible.write() = [active, inactive];
+        *self.visible.write() = vec![active, inactive];
+    }
+
+    /// Все видимые панели: активная плюс неактивные (до 19 в `Quadro-View`).
+    pub fn set_visible_panels(&self, generations: Vec<usize>) {
+        *self.visible.write() = generations;
     }
 
     pub fn accepts(&self, generation: usize) -> bool {

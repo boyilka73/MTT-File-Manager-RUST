@@ -438,8 +438,15 @@ impl ImageViewerApp {
 
         self.current_generation
             .store(active_generation, Ordering::Relaxed);
+        // `Quadro-View`: в шлюз попадают поколения всех видимых панелей.
+        let mut visible = vec![active_generation, inactive_generation];
+        if self.workspace.enabled {
+            visible.extend(self.workspace.panels.values().map(|panel| panel.generation));
+            visible.sort_unstable();
+            visible.dedup();
+        }
         self.thumbnail_generation_gate
-            .set_visible_generations(active_generation, inactive_generation);
+            .set_visible_panels(visible);
     }
 
     pub(crate) fn invalidate_active_items_rebuild(&mut self) {
@@ -478,11 +485,24 @@ impl ImageViewerApp {
     /// this lazily on the first result whose generation diverges and reuse it
     /// for the rest of the drain, turning O(n*m) rescans into O(n+m).
     pub(crate) fn collect_inactive_panel_paths(&self) -> Option<FxHashSet<std::path::PathBuf>> {
-        if !self.dual_panel_enabled {
-            return None;
+        let mut set = FxHashSet::default();
+        let mut any = false;
+        if self.dual_panel_enabled {
+            if let Some(snapshot) = self.dual_panel_inactive_state.as_ref() {
+                set.extend(collect_inactive_snapshot_paths(snapshot));
+                any = true;
+            }
         }
-        let snapshot = self.dual_panel_inactive_state.as_ref()?;
-        Some(collect_inactive_snapshot_paths(snapshot))
+        if self.workspace.enabled {
+            for (pane_id, panel) in &self.workspace.panels {
+                if *pane_id == self.workspace.active_pane {
+                    continue;
+                }
+                set.extend(collect_inactive_snapshot_paths(panel));
+                any = true;
+            }
+        }
+        any.then_some(set)
     }
 
     /// Returns `true` while the post-restore burst window is active.

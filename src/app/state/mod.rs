@@ -87,6 +87,8 @@ pub struct ItemsRebuildResult {
 pub struct InactiveItemsRebuildResult {
     pub tab_id: usize,
     pub panel: ActivePanel,
+    /// `Some(id)` для панели `Quadro-View`; `None` — обычная двухпанельная.
+    pub pane: Option<u32>,
     pub generation: usize,
     pub items: Vec<FileEntry>,
     pub total_items: usize,
@@ -96,33 +98,52 @@ pub struct InactiveItemsRebuildResult {
 
 const MAX_INACTIVE_ITEMS_REBUILD_SLOTS: usize = 16;
 
+/// Ключ слота пересборки: двухпанельный режим или конкретная панель Quadro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum RebuildSlot {
+    Dual(ActivePanel),
+    Pane(u32),
+}
+
+impl RebuildSlot {
+    /// Слот для двухпанельного режима.
+    pub(crate) fn dual(panel: ActivePanel) -> Self {
+        Self::Dual(panel)
+    }
+
+    /// Слот для панели `Quadro-View`.
+    pub(crate) fn pane(pane_id: u32) -> Self {
+        Self::Pane(pane_id)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct InactiveItemsRebuildRegistry {
-    slots: Mutex<std::collections::HashSet<(usize, ActivePanel)>>,
+    slots: Mutex<std::collections::HashSet<(usize, RebuildSlot)>>,
 }
 
 impl InactiveItemsRebuildRegistry {
-    pub(crate) fn try_begin(&self, tab_id: usize, panel: ActivePanel) -> bool {
+    pub(crate) fn try_begin(&self, tab_id: usize, slot: RebuildSlot) -> bool {
         let mut slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
-        let key = (tab_id, panel);
-        if slots.contains(&key) || slots.len() >= MAX_INACTIVE_ITEMS_REBUILD_SLOTS {
+        let key = (tab_id, slot);
+        if slots.contains(&key) || slots.len() >= MAX_INACTIVE_ITEMS_REBUILD_SLOTS * 2 {
             return false;
         }
         slots.insert(key)
     }
 
-    pub(crate) fn finish(&self, tab_id: usize, panel: ActivePanel) {
+    pub(crate) fn finish(&self, tab_id: usize, slot: RebuildSlot) {
         self.slots
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .remove(&(tab_id, panel));
+            .remove(&(tab_id, slot));
     }
 
-    pub(crate) fn contains(&self, tab_id: usize, panel: ActivePanel) -> bool {
+    pub(crate) fn contains(&self, tab_id: usize, slot: RebuildSlot) -> bool {
         self.slots
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .contains(&(tab_id, panel))
+            .contains(&(tab_id, slot))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -709,6 +730,9 @@ pub struct ImageViewerApp {
     /// Mouse interactions still work there, but global keyboard navigation
     /// must remain owned by the active panel.
     pub suppress_file_panel_keyboard: bool,
+
+    // QUADRO-VIEW (Stage 3): BSP panes, springs, themes and colour rules.
+    pub workspace: crate::app::workspace_state::WorkspaceUiState,
 
     // FOLDER SIZE CALCULATOR (async for details panel)
     pub folder_size_state: FolderSizeState,

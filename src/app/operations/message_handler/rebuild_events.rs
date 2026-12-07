@@ -1,5 +1,7 @@
 use crate::app::dual_panel::{ActivePanel, PanelSnapshot};
-use crate::app::state::{ImageViewerApp, InactiveItemsRebuildResult, ItemsRebuildSignature};
+use crate::app::state::{
+    ImageViewerApp, InactiveItemsRebuildResult, ItemsRebuildSignature, RebuildSlot,
+};
 use eframe::egui;
 use std::collections::VecDeque;
 use std::sync::mpsc::TryRecvError;
@@ -73,10 +75,9 @@ fn defer_inactive_rebuild_result(
         return false;
     }
 
-    if let Some(index) = deferred
-        .iter()
-        .position(|queued| queued.tab_id == result.tab_id && queued.panel == result.panel)
-    {
+    if let Some(index) = deferred.iter().position(|queued| {
+        queued.tab_id == result.tab_id && queued.panel == result.panel && queued.pane == result.pane
+    }) {
         if deferred[index].generation <= result.generation {
             deferred[index] = result;
         }
@@ -238,6 +239,10 @@ impl ImageViewerApp {
         result: InactiveItemsRebuildResult,
         ctx: &egui::Context,
     ) {
+        if let Some(pane) = result.pane {
+            self.apply_quadro_rebuild_result(result, pane, ctx);
+            return;
+        }
         let route = physical_panel_route(
             result.panel,
             self.dual_panel_active,
@@ -314,6 +319,59 @@ impl ImageViewerApp {
         }
     }
 
+    /// Применяет фоновую пересборку к панели `Quadro-View` (не активной).
+    fn apply_quadro_rebuild_result(
+        &mut self,
+        result: InactiveItemsRebuildResult,
+        pane: u32,
+        ctx: &egui::Context,
+    ) {
+        if !self.workspace.enabled || !self.workspace.layout.pane_ids().contains(&pane) {
+            return;
+        }
+        let decision = self
+            .workspace
+            .panels
+            .get(&pane)
+            .map(|panel| {
+                let signature = snapshot_items_rebuild_signature(
+                    panel,
+                    self.tag_assignments_epoch,
+                );
+                inactive_rebuild_decision(
+                    result.generation,
+                    &result.signature,
+                    panel.generation,
+                    &signature,
+                    panel.is_loading_folder,
+                    panel.pending_items_rebuild,
+                    panel.inactive_final_items_rebuild_pending,
+                )
+            })
+            .unwrap_or(InactiveRebuildDecision::Discard);
+        match decision {
+            InactiveRebuildDecision::Apply => {
+                let tab_id = result.tab_id;
+                let _ = tab_id;
+                crate::app::workspace_state::with_pane(self, pane, |app| {
+                    app.apply_inactive_items_rebuild_result(result);
+                });
+                ctx.request_repaint();
+            }
+            InactiveRebuildDecision::Retry => {
+                crate::app::workspace_state::with_pane(self, pane, |app| {
+                    app.spawn_pane_items_rebuild_job(result.tab_id, pane);
+                });
+            }
+            InactiveRebuildDecision::Cancel => {
+                if let Some(panel) = self.workspace.panels.get_mut(&pane) {
+                    panel.inactive_final_items_rebuild_pending = false;
+                }
+            }
+            InactiveRebuildDecision::Discard => {}
+        }
+    }
+
     pub(super) fn process_inactive_items_rebuild_results(&mut self, ctx: &egui::Context) {
         const MAX_INACTIVE_REBUILD_MSGS_PER_FRAME: usize = 4;
         const INACTIVE_REBUILD_DRAIN_BUDGET: Duration = Duration::from_millis(2);
@@ -336,8 +394,11 @@ impl ImageViewerApp {
             };
             drained += 1;
             let tab_id = result.tab_id;
-            let panel = result.panel;
-            self.inactive_items_rebuild_registry.finish(tab_id, panel);
+            let slot = result
+                .pane
+                .map(RebuildSlot::pane)
+                .unwrap_or_else(|| RebuildSlot::dual(result.panel));
+            self.inactive_items_rebuild_registry.finish(tab_id, slot);
             defer_inactive_rebuild_result(
                 &mut self.deferred_inactive_items_rebuild_results,
                 result,
@@ -394,6 +455,7 @@ mod tests {
         InactiveItemsRebuildResult {
             tab_id,
             panel,
+            pane: None,
             generation: 7,
             items: Vec::new(),
             total_items: 0,
