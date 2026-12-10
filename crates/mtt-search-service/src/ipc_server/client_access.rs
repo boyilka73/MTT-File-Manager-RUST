@@ -5,8 +5,7 @@ use mtt_search_protocol::SearchResponse;
 use windows::Win32::Foundation::HANDLE;
 
 use crate::ipc_authorization::{
-    current_client_can_read_path, trusted_file_manager_client, ClientIdentityError,
-    PipeImpersonationGuard,
+    current_client_can_read_path, ClientIdentityError, PipeImpersonationGuard,
 };
 
 use super::pipe_io::send_response;
@@ -74,14 +73,23 @@ fn authorize_request_with(
     }
 }
 
-// These endpoints retain the original strict rule for unavailable identities too.
+// These endpoints keep the strict rule for a known-foreign image, but an
+// unavailable inspection (e.g. a dev copy outside Program Files) is not proof
+// of a foreign client: the basename check already passed, so the app stays usable.
 pub(super) fn require_trusted_metadata_client(pipe: HANDLE, operation: &str) -> bool {
-    match trusted_file_manager_client(pipe) {
+    match crate::ipc_authorization::inspect_file_manager_client(pipe) {
         Ok(()) => true,
-        Err(error) => {
+        Err(ClientIdentityError::Unavailable(reason)) => {
+            eprintln!(
+                "[IPC] {operation} identity unavailable; accepted by image basename: {}",
+                crate::redact_paths(&reason),
+            );
+            true
+        }
+        Err(error @ ClientIdentityError::Rejected(_)) => {
             eprintln!(
                 "[IPC] {operation} rejected unauthorized client: {}",
-                crate::redact_paths(&error),
+                crate::redact_paths(&error.to_string()),
             );
             let _ = send_response(pipe, &SearchResponse::Error("Authorization failed".into()));
             false

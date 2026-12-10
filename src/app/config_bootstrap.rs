@@ -66,13 +66,9 @@ impl ImageViewerApp {
         for event in pending {
             match event {
                 ConfigEvent::Reloaded(loaded) => {
+                    // Тихий hot reload: без тоста, лог уже несёт путь.
                     log::info!("[CONFIG] reloaded {}", loaded.path.display());
                     self.apply_config(loaded.config);
-                    self.notifications.push(
-                        crate::application::notification::AppNotification::info(
-                            "Configuration reloaded",
-                        ),
-                    );
                 }
                 ConfigEvent::Failed(message) => {
                     log::warn!("[CONFIG] reload rejected: {message}");

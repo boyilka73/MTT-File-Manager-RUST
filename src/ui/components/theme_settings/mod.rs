@@ -58,10 +58,26 @@ fn render_presets(ui: &mut egui::Ui, app: &mut ImageViewerApp) {
     if let Some(preset) = requested {
         app.workspace.theme.apply_preset(preset);
         app.workspace.persist_theme();
-        app.notifications.info(
-            t!("settings.themes_applied", name = preset.name()).to_string(),
-        );
+        // Пресет сразу уходит в визуал и режим окна — без перезапуска.
+        crate::ui::theme::apply_theme_definition(ui.ctx(), app.workspace.theme.active());
+        app.theme_mode = preset_theme_mode(preset);
         app.ui_ctx.request_repaint();
+    }
+}
+
+/// Тёмный ли пресет: от этого зависит системный режим окна.
+fn preset_theme_mode(preset: ThemePreset) -> crate::app::navigation_state::ThemeMode {
+    use crate::app::navigation_state::ThemeMode;
+    match preset {
+        ThemePreset::Windows11Light => ThemeMode::Light,
+        ThemePreset::Windows11Dark => ThemeMode::Dark,
+        ThemePreset::Mica | ThemePreset::Acrylic | ThemePreset::HighContrast => {
+            if Theme::preset(preset).dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            }
+        }
     }
 }
 
@@ -212,6 +228,7 @@ fn render_elements(ui: &mut egui::Ui, app: &mut ImageViewerApp) {
     if let Some((element, style)) = pending.take() {
         app.workspace.theme.active_mut().set_element_style(element, style);
         app.workspace.persist_theme();
+        crate::ui::theme::apply_theme_definition(ui.ctx(), app.workspace.theme.active());
         app.ui_ctx.request_repaint();
     }
 }

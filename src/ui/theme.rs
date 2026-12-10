@@ -20,7 +20,26 @@ pub fn current_mode(ctx: &egui::Context) -> ThemeMode {
 }
 
 pub fn current_palette(ctx: &egui::Context) -> Option<palette::Palette> {
+    // Явная палитра пресета (включая светлую тему) важнее палитры режима.
+    if let Some(stored) = ctx.data(|data| data.get_temp::<palette::Palette>(palette_id())) {
+        return Some(stored);
+    }
     palette::for_mode(current_mode(ctx))
+}
+
+/// Ключ временных данных с палитрой активного пресета.
+fn palette_id() -> egui::Id {
+    egui::Id::new("applied_theme_palette")
+}
+
+fn remember_palette(ctx: &egui::Context, palette: Option<palette::Palette>) {
+    ctx.data_mut(|data| {
+        if let Some(palette) = palette {
+            data.insert_temp(palette_id(), palette);
+        } else {
+            data.remove::<palette::Palette>(palette_id());
+        }
+    });
 }
 
 fn remember_mode(ctx: &egui::Context, mode: ThemeMode) {
@@ -226,6 +245,8 @@ pub(crate) fn apply_system_theme_visuals(ctx: &egui::Context, dark: bool) {
 
 fn apply_resolved_theme_visuals(ctx: &egui::Context, mode: ThemeMode, dark: bool) {
     remember_mode(ctx, mode);
+    // Обычная тема отменяет палитру пресета, иначе она продолжит перебивать.
+    remember_palette(ctx, None);
     ctx.set_theme(if dark {
         egui::Theme::Dark
     } else {
@@ -241,6 +262,7 @@ fn apply_resolved_theme_visuals(ctx: &egui::Context, mode: ThemeMode, dark: bool
     }
     apply_scroll_style(ctx);
     apply_popup_style(ctx);
+    disable_egui_debug_overlays(ctx);
     crate::ui::fonts::apply_text_contrast(ctx);
 }
 
@@ -249,6 +271,8 @@ fn apply_resolved_theme_visuals(ctx: &egui::Context, mode: ThemeMode, dark: bool
 /// swaps the active style bucket and the viewer visuals are lost.
 pub fn apply_viewer_visuals(ctx: &egui::Context, mode: ThemeMode) {
     remember_mode(ctx, mode);
+    // Просмотрщик использует свою палитру, пресетная больше не нужна.
+    remember_palette(ctx, None);
     let dark = mode.resolve_dark();
     ctx.set_theme(if dark {
         egui::Theme::Dark
@@ -261,6 +285,77 @@ pub fn apply_viewer_visuals(ctx: &egui::Context, mode: ThemeMode) {
     }
     apply_scroll_style(ctx);
     apply_popup_style(ctx);
+    disable_egui_debug_overlays(ctx);
+    crate::ui::fonts::apply_text_contrast(ctx);
+}
+
+/// Гасит встроенную отладку egui: красные рамки «id between passes» и оранжевые
+/// метки невыровненных виджетов рисовались поверх наших кнопок.
+pub fn disable_egui_debug_overlays(ctx: &egui::Context) {
+    ctx.global_style_mut(|style| {
+        style.debug.warn_if_rect_changes_id = false;
+        style.debug.show_unaligned = false;
+        style.debug.show_widget_hits = false;
+        style.debug.show_interactive_widgets = false;
+        style.debug.show_focused_widget = false;
+        style.debug.debug_on_hover = false;
+    });
+}
+
+/// Палитра из активной темы пресета: тёмная/светлая плюс цвета окна и акцента.
+pub fn palette_from_theme(theme: &mtt_workspace_ui::Theme) -> palette::Palette {
+    use mtt_workspace_ui::ThemeElement;
+    let normal = |element| theme.style(element).normal;
+    let to_c32 = |rgba: mtt_workspace_ui::Rgba| {
+        Color32::from_rgb(rgba.r, rgba.g, rgba.b)
+    };
+    let base = theme.style(ThemeElement::WindowBackground).normal;
+    let dark = theme.dark;
+    let background = to_c32(base);
+    let surface = to_c32(theme.style(ThemeElement::SidebarBackground).normal);
+    let raised = to_c32(theme.style(ThemeElement::ToolbarBackground).normal);
+    let text = to_c32(normal(ThemeElement::TextPrimary));
+    let secondary = to_c32(normal(ThemeElement::TextSecondary));
+    palette::Palette {
+        background,
+        surface,
+        input: if dark {
+            background.gamma_multiply(0.8)
+        } else {
+            Color32::WHITE
+        },
+        raised,
+        hover: to_c32(normal(ThemeElement::RowHovered)),
+        active: to_c32(normal(ThemeElement::RowSelected)),
+        border: to_c32(normal(ThemeElement::Border)),
+        text,
+        secondary,
+        accent: to_c32(normal(ThemeElement::Accent)),
+        selection: to_c32(normal(ThemeElement::RowSelected)),
+        selection_text: text,
+    }
+}
+
+/// Применяет активную тему профиля к визуалу egui: без этого пресеты
+/// меняли только `theme.toml` и на экране ничего не происходило.
+pub fn apply_theme_definition(ctx: &egui::Context, theme: &mtt_workspace_ui::Theme) {
+    let dark = theme.dark;
+    ctx.set_theme(if dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    });
+    ctx.set_visuals(if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    });
+    let p = palette_from_theme(theme);
+    remember_palette(ctx, Some(p));
+    ctx.global_style_mut(|style| p.apply(&mut style.visuals));
+    apply_scroll_style(ctx);
+    apply_popup_style(ctx);
+    disable_egui_debug_overlays(ctx);
     crate::ui::fonts::apply_text_contrast(ctx);
 }
 

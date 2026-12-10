@@ -19,9 +19,7 @@ mod client_identity;
 mod dir_auth_cache;
 mod match_count;
 mod page_collector;
-pub(crate) use client_identity::{
-    inspect_file_manager_client, trusted_file_manager_client, ClientIdentityError,
-};
+pub(crate) use client_identity::{inspect_file_manager_client, ClientIdentityError};
 use dir_auth_cache::DirAuthorizer;
 pub use match_count::collect_authorized_match_count;
 use page_collector::AuthorizedPageCollector;

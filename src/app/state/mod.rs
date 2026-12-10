@@ -844,6 +844,10 @@ pub struct ImageViewerApp {
     pub folder_appearance: crate::domain::folder_appearance::FolderAppearance,
     pub list_stripes_enabled: bool,
     pub date_age_colors_enabled: bool,
+    /// Красить правилом только имя файла, а не всю строку.
+    pub color_rules_name_only: bool,
+    /// Число делений магнитной сетки `Quadro-View` (2..64).
+    pub workspace_snap_divisions: u32,
     pub always_on_top: bool,
     pub(crate) clipboard_highlights: crate::ui::clipboard_feedback::HighlightPreferences,
     pub interface_scale: f32,

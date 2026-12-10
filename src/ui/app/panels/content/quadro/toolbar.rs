@@ -104,17 +104,32 @@ fn custom_presets(app: &mut ImageViewerApp, ui: &mut egui::Ui, request: &mut Too
                         ui.with_layout(
                             egui::Layout::right_to_left(egui::Align::Center),
                             |ui| {
-                                if ui
-                                    .small_button("✖")
-                                    .on_hover_text(t!("workspace.delete"))
-                                    .clicked()
+                                ui.add_space(4.0);
+                                if widgets::toggle_icon_button_sized(
+                                    ui,
+                                    &mut app.svg_icon_manager,
+                                    "delete",
+                                    false,
+                                    t!("workspace.delete").as_ref(),
+                                    12.0,
+                                    3.0,
+                                    0.0,
+                                )
+                                .clicked()
                                 {
                                     request.delete = Some(name.clone());
                                 }
-                                if ui
-                                    .small_button("✎")
-                                    .on_hover_text(t!("workspace.rename"))
-                                    .clicked()
+                                if widgets::toggle_icon_button_sized(
+                                    ui,
+                                    &mut app.svg_icon_manager,
+                                    "rename",
+                                    false,
+                                    t!("workspace.rename").as_ref(),
+                                    12.0,
+                                    3.0,
+                                    0.0,
+                                )
+                                .clicked()
                                 {
                                     request.edit = Some(name.clone());
                                 }
@@ -160,6 +175,26 @@ fn panel_management(
     {
         app.workspace.snap_enabled = !snap;
     }
+    if snap {
+        // Шаг магнита: меньше делений — крупнее шаг, больше — точнее.
+        let mut divisions = crate::ui::snap_grid::divisions(ui.ctx());
+        let previous = divisions;
+        ui.add(
+            egui::DragValue::new(&mut divisions)
+                .range(
+                    crate::ui::snap_grid::MIN_DIVISIONS..=crate::ui::snap_grid::MAX_DIVISIONS,
+                )
+                .speed(0.25)
+                .fixed_decimals(0),
+        )
+        .on_hover_text(t!("workspace.snap_step_hint"));
+        if divisions != previous {
+            app.workspace_snap_divisions = divisions;
+            crate::ui::snap_grid::remember(ui.ctx(), divisions);
+            app.save_preferences();
+            app.save_preferences_async();
+        }
+    }
 
     ui.add_space(4.0);
     let mut columns = app.workspace.grid_columns;
@@ -176,12 +211,18 @@ fn panel_management(
         app.workspace.grid_columns = columns.clamp(1, MAX_SIDE);
         app.workspace.grid_rows = rows.clamp(1, MAX_SIDE);
     }
-    if ui
-        .add(egui::Button::new(egui::RichText::new("⤢").size(12.0)).min_size(egui::vec2(24.0, 20.0)))
-        .on_hover_text(t!("workspace.apply_grid"))
-        .clicked()
-    {
-        request.custom_grid = Some((
+    if widgets::toggle_icon_button_sized(
+        ui,
+        &mut app.svg_icon_manager,
+        "view_grid",
+        false,
+        t!("workspace.apply_grid").as_ref(),
+        12.0,
+        4.0,
+        0.0,
+    )
+    .clicked()
+    {        request.custom_grid = Some((
             app.workspace.grid_columns,
             app.workspace.grid_rows,
         ));

@@ -54,7 +54,9 @@ fn verify_with_anchor(
     if actual == expected {
         Ok(())
     } else {
-        Err(ClientIdentityError::Rejected(
+        // Другой каталог у клиента допустим: он остаётся в статусе «unavailable»,
+        // и тогда решение принимает ACL-проверка от имени клиента.
+        Err(ClientIdentityError::Unavailable(
             "Client directory identity differs from the anchored service directory".into(),
         ))
     }

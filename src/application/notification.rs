@@ -3,6 +3,11 @@
 
 use std::time::{Duration, Instant};
 
+/// Окно, в котором повтор того же текста обновляет тост вместо нового.
+const DEDUP_WINDOW: Duration = Duration::from_secs(4);
+/// Больше этого числа тостов одновременно не показываем.
+const MAX_VISIBLE: usize = 4;
+
 /// Notification severity level
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NotificationLevel {
@@ -165,6 +170,23 @@ impl NotificationManager {
 
     /// Add a new notification
     pub fn push(&mut self, mut notification: AppNotification) {
+        // Одинаковые сообщения подряд обновляют существующее, а не плодят тосты.
+        if notification.key.is_none() {
+            if let Some(existing) = self.notifications.iter_mut().find(|existing| {
+                existing.key.is_none()
+                    && existing.level == notification.level
+                    && existing.message == notification.message
+                    && existing.created_at.elapsed() < DEDUP_WINDOW
+            }) {
+                existing.created_at = Instant::now();
+                existing.duration = notification.duration;
+                return;
+            }
+        }
+        // Страховка от лавины: держим не больше MAX_VISIBLE тостов.
+        if self.notifications.len() >= MAX_VISIBLE {
+            self.notifications.remove(0);
+        }
         notification.id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         self.notifications.push(notification);

@@ -179,3 +179,34 @@ fn custom_palettes_have_readable_text_contrast() {
         assert!((luminance(p.selection_text) + 0.05) / (luminance(p.selection) + 0.05) >= 4.5);
     }
 }
+
+#[test]
+fn theme_preset_reaches_visuals_and_outranks_the_mode_palette() {
+    let ctx = egui::Context::default();
+    // Режим уже стоит тёмный, но пресет обязан перебить его палитру.
+    apply_theme_visuals(&ctx, ThemeMode::Dark);
+    let preset = mtt_workspace_ui::Theme::preset(mtt_workspace_ui::ThemePreset::HighContrast);
+    apply_theme_definition(&ctx, &preset);
+
+    let expected = palette_from_theme(&preset);
+    assert_eq!(current_palette(&ctx), Some(expected));
+    assert_eq!(accent_color(&ctx), expected.accent);
+    assert_eq!(ctx.global_style().visuals.panel_fill, expected.surface);
+
+    // Возврат к обычной теме снова отдаёт палитру режима.
+    apply_theme_visuals(&ctx, ThemeMode::GitHubDark);
+    assert_eq!(current_palette(&ctx), palette::for_mode(ThemeMode::GitHubDark));
+}
+
+#[test]
+fn debug_overlays_are_disabled_after_every_theme_application() {
+    let ctx = egui::Context::default();
+    apply_theme_visuals(&ctx, ThemeMode::Light);
+    assert!(!ctx.global_style().debug.warn_if_rect_changes_id);
+    assert!(!ctx.global_style().debug.show_unaligned);
+
+    let preset = mtt_workspace_ui::Theme::preset(mtt_workspace_ui::ThemePreset::Mica);
+    apply_theme_definition(&ctx, &preset);
+    assert!(!ctx.global_style().debug.warn_if_rect_changes_id);
+    assert!(!ctx.global_style().debug.show_unaligned);
+}

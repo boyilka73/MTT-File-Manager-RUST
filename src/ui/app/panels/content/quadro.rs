@@ -22,8 +22,6 @@ const PANE_HEADER_HEIGHT: f32 = 24.0;
 const TOOLBAR_HEIGHT: f32 = 30.0;
 /// Минимальный размер панели, чтобы её вообще имело смысл рисовать.
 const MIN_PANE_SIZE: f32 = 48.0;
-/// Шаг «магнитной» сетки: граница прилипает к 1/2, 1/3, 1/4 доли.
-const SNAP_STEP: f32 = 0.25;
 
 /// Ключ пружины разделителя: старший бит помечает пружины сплитов.
 fn split_spring_key(path: &[usize], direction: SplitDirection) -> u64 {
@@ -139,15 +137,16 @@ fn render_pane_header(app: &mut ImageViewerApp, ui: &mut egui::Ui, pane_id: u32,
         .unwrap_or_else(|| app.navigation_state.current_path.clone());
     let title = pane_title(&path);
 
-    let bg = if ui.visuals().dark_mode {
-        crate::ui::theme::palette::surface(ui.ctx(), egui::Color32::from_rgb(38, 38, 38))
+    // Заголовок панели берёт цвет поверхности из общей палитры приложения.
+    let fallback = if ui.visuals().dark_mode {
+        egui::Color32::from_rgb(38, 38, 38)
     } else {
         egui::Color32::from_rgb(240, 240, 240)
     };
+    let bg = crate::ui::theme::palette::surface(ui.ctx(), fallback);
     ui.painter().rect_filled(header_rect, 0.0, bg);
     if active {
-        let accent = crate::ui::theme::current_palette(ui.ctx())
-            .map_or(egui::Color32::from_rgb(80, 160, 255), |p| p.accent);
+        let accent = crate::ui::theme::accent_color(ui.ctx());
         ui.painter().hline(
             header_rect.x_range(),
             header_rect.bottom() - 1.0,
@@ -295,12 +294,15 @@ fn paint_dividers(
     ui: &mut egui::Ui,
     handles: &[mtt_workspace_ui::SplitHandle],
 ) {
-    let color = if ui.visuals().dark_mode {
-        crate::ui::theme::palette::border(ui.ctx(), egui::Color32::from_rgb(60, 60, 60))
+    // Цвет границы — из палитры темы, а не отдельные числа для тёмной/светлой.
+    let fallback = if ui.visuals().dark_mode {
+        egui::Color32::from_rgb(60, 60, 60)
     } else {
         egui::Color32::from_rgb(200, 200, 200)
     };
+    let color = crate::ui::theme::palette::border(ui.ctx(), fallback);
     for handle in handles {
+        let key = split_spring_key(&handle.path, handle.direction);
         let divider = to_egui(handle.divider);
         ui.painter().rect_filled(divider, 0.0, color);
         let hit = divider.expand(2.0);
@@ -317,16 +319,22 @@ fn paint_dividers(
         }
         if response.dragged() {
             if let Some(pointer) = ui.input(|input| input.pointer.interact_pos()) {
-                let mut ratio = handle.ratio_at((pointer.x, pointer.y));
-                // «Магнитная» сетка округляет долю до ровных шагов.
-                if app.workspace.snap_enabled {
-                    ratio = snap_ratio(ratio);
-                }
+                let under_cursor = handle.ratio_at((pointer.x, pointer.y));
                 // Alt удерживает свободное перемещение, даже когда магнит включён.
-                if ui.input(|input| input.modifiers.alt) {
-                    ratio = handle.ratio_at((pointer.x, pointer.y));
-                }
+                let free = ui.input(|input| input.modifiers.alt);
+                let ratio = if app.workspace.snap_enabled && !free {
+                    let divisions = crate::ui::snap_grid::divisions(ui.ctx());
+                    let held = held_ratio(ui.ctx(), key, handle.ratio);
+                    crate::ui::snap_grid::resolve(under_cursor, held, divisions)
+                } else {
+                    under_cursor
+                };
+                remember_held_ratio(ui.ctx(), key, ratio);
                 if app.workspace.layout.set_ratio(&handle.path, ratio) {
+                    // Пружина доводит границу плавно, без рывка в кадре.
+                    let mut springs = std::mem::take(&mut app.workspace.springs);
+                    springs.spring(key, ratio).retarget(ratio);
+                    app.workspace.springs = springs;
                     ui.ctx().request_repaint();
                 }
             }
@@ -396,10 +404,20 @@ fn sync_followers(app: &mut ImageViewerApp) {
     }
 }
 
-/// Округляет долю до ровных шагов сетки.
-fn snap_ratio(ratio: f32) -> f32 {
-    let shares = (1.0 / SNAP_STEP).round().max(1.0);
-    (ratio * shares).round() / shares
+/// Ключ временных данных с последней прилипшей долей разделителя.
+fn held_key(spring_key: u64) -> egui::Id {
+    egui::Id::new(("quadro_snap_held", spring_key))
+}
+
+/// Последняя точка, за которую держится разделитель.
+fn held_ratio(ctx: &egui::Context, spring_key: u64, fallback: f32) -> f32 {
+    ctx.data(|data| data.get_temp::<f32>(held_key(spring_key)))
+        .filter(|value| value.is_finite())
+        .unwrap_or(fallback)
+}
+
+fn remember_held_ratio(ctx: &egui::Context, spring_key: u64, ratio: f32) {
+    ctx.data_mut(|data| data.insert_temp(held_key(spring_key), ratio));
 }
 
 /// Создаёт снапшоты для панелей, появившихся после смены пресета.
@@ -451,10 +469,10 @@ mod tests {
     }
 
     #[test]
-    fn snapping_lands_on_even_shares() {
-        assert!((super::snap_ratio(0.51) - 0.5).abs() < 1e-6);
-        assert!((super::snap_ratio(0.24) - 0.25).abs() < 1e-6);
-        assert!((super::snap_ratio(0.62) - 0.5).abs() < 1e-6);
-        assert!((super::snap_ratio(1.0) - 1.0).abs() < 1e-6);
+    fn fine_grid_lands_on_sixteenths() {
+        use crate::ui::snap_grid::{nearest, DEFAULT_DIVISIONS};
+        assert!((nearest(0.51, DEFAULT_DIVISIONS) - 0.5).abs() < 1e-6);
+        assert!((nearest(0.62, DEFAULT_DIVISIONS) - 0.625).abs() < 1e-6);
+        assert!((nearest(1.0, DEFAULT_DIVISIONS) - 1.0).abs() < 1e-6);
     }
 }

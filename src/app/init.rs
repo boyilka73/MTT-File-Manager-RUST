@@ -238,6 +238,8 @@ impl ImageViewerApp {
             folder_appearance,
             list_stripes_enabled,
             date_age_colors_enabled,
+            color_rules_name_only,
+            workspace_snap_divisions,
             always_on_top,
             local_search_include_subfolders,
             clipboard_highlights,
@@ -907,6 +909,8 @@ impl ImageViewerApp {
             folder_appearance,
             list_stripes_enabled,
             date_age_colors_enabled,
+            color_rules_name_only,
+            workspace_snap_divisions,
             always_on_top,
             clipboard_highlights,
             interface_scale,
@@ -1068,6 +1072,8 @@ impl ImageViewerApp {
         }
         crate::ui::list_stripes::remember(&ctx, list_stripes_enabled);
         crate::ui::date_age_colors::remember(&ctx, date_age_colors_enabled);
+        crate::ui::row_color::remember(&ctx, color_rules_name_only);
+        crate::ui::snap_grid::remember(&ctx, workspace_snap_divisions);
         if always_on_top {
             crate::ui::always_on_top::apply(&ctx, true);
         }
@@ -1257,8 +1263,13 @@ impl ImageViewerApp {
 
         // Этап 3: цветовые правила и тема из профиля — до первого кадра.
         app.workspace.load_color_rules();
-        app.workspace.restore_theme();
+        let had_theme_file = app.workspace.restore_theme();
         app.workspace.restore();
+        // Пресет из профиля должен попасть в визуал до первого кадра, иначе
+        // он менял только файл и экран оставался прежним.
+        if had_theme_file {
+            crate::ui::theme::apply_theme_definition(&ctx, app.workspace.theme.active());
+        }
 
         app
     }

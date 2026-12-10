@@ -108,7 +108,7 @@ fn foreign_image_found_by_retry_is_still_rejected() {
 }
 
 #[test]
-fn correct_basename_in_a_different_directory_is_rejected() {
+fn correct_basename_in_a_different_directory_is_unavailable_not_rejected() {
     let images = images();
     std::fs::create_dir(images.root.path().join("other")).unwrap();
     let foreign = images
@@ -116,15 +116,19 @@ fn correct_basename_in_a_different_directory_is_rejected() {
         .path()
         .join("other")
         .join("mtt-file-manager.exe");
+    // Иной каталог у клиента — не доказательство чужого процесса: остаётся
+    // «unavailable», и решение принимает ACL-проверка от имени клиента.
     assert!(matches!(
         inspect_client_with(
             || Ok(foreign.to_str().unwrap().to_owned()),
-            || panic!("a directory mismatch must not retry"),
+            || panic!("a directory mismatch must not retry the image query"),
             || Ok(images.service.clone()),
-            no_directory_retry,
+            |_, _| Err(ClientIdentityError::Unavailable(
+                "client retry unavailable".into()
+            )),
             no_snapshot,
         ),
-        Err(ClientIdentityError::Rejected(_))
+        Err(ClientIdentityError::Unavailable(_))
     ));
 }
 

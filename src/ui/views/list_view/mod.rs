@@ -2,6 +2,7 @@
 pub(crate) mod autofit;
 pub(crate) mod autofit_layout;
 mod cell_content;
+mod color_rules;
 mod column_choices;
 mod column_picker;
 mod columns;

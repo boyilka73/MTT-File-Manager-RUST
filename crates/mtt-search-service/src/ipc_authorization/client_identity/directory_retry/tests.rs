@@ -33,7 +33,7 @@ fn anchored_alias_is_recovered_using_actual_client_impersonation() {
 }
 
 #[test]
-fn successful_resolution_of_a_different_directory_is_rejected() {
+fn successful_resolution_of_a_different_directory_is_unavailable() {
     let root = fixture();
     let other = root.path().join("other");
     std::fs::create_dir(&other).unwrap();
@@ -43,7 +43,8 @@ fn successful_resolution_of_a_different_directory_is_rejected() {
         assert_unavailable(verify_sibling_directories(root.path(), &other));
         verify_with_anchor(pipe.raw(), &anchor, &other)
     });
-    assert!(matches!(result, Err(ClientIdentityError::Rejected(_))));
+    // Другой каталог у клиента не отвергается: решение отдаётся ACL-фолбэку.
+    assert!(matches!(result, Err(ClientIdentityError::Unavailable(_))));
     assert_no_thread_token();
 }
 

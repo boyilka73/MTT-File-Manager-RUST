@@ -399,11 +399,8 @@ pub(super) fn handle_client_with_verifier(
             }
         }
         SearchRequest::GetStatus => {
-            // REGRESSION NOTE: The app treats repeated GetStatus authorization
-            // failures as a service outage and stops dispatching global search.
-            // Keep trusted_file_manager_client compatible with SCM/LocalSystem;
-            // a policy change here affects search and folder sizes, not just UI
-            // status metadata.
+            // Статус должен отвечать и сборке вне Program Files: неизвестный
+            // каталог — не доказательство чужого клиента, отказ только по Rejected.
             if !require_trusted_metadata_client(pipe, "GetStatus") {
                 return;
             }

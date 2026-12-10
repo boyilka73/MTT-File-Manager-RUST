@@ -33,6 +33,16 @@ pub fn render_appearance_page(ui: &mut egui::Ui, app: &mut crate::app::ImageView
         app.save_preferences();
         app.save_preferences_async();
     }
+    // Правила раскраски: по умолчанию вся строка, по флагу — только имя.
+    if settings_ui::toggle_row(
+        ui,
+        &t!("settings.color_rules_name_only"),
+        &mut app.color_rules_name_only,
+    ) {
+        crate::ui::row_color::remember(ui.ctx(), app.color_rules_name_only);
+        app.save_preferences();
+        app.save_preferences_async();
+    }
     clipboard_highlights::render(ui, app);
     let previous = app.folder_appearance;
     render_folder_appearance(ui, &mut app.folder_appearance);

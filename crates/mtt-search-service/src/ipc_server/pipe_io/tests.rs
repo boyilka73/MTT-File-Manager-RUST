@@ -144,8 +144,9 @@ fn test_executable_is_not_a_trusted_file_manager_client() {
         .write_all(&encode_message(&SearchRequest::Ping).unwrap())
         .unwrap();
     assert!(read_message(connection.server()).is_some());
-    let error = crate::ipc_authorization::trusted_file_manager_client(connection.server())
-        .expect_err("the test executable must not qualify as the installed app");
+    let error = crate::ipc_authorization::inspect_file_manager_client(connection.server())
+        .expect_err("the test executable must not qualify as the installed app")
+        .to_string();
     assert!(error.starts_with("Client image basename is '"));
 }
 

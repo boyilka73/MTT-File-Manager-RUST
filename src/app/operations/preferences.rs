@@ -440,6 +440,14 @@ impl ImageViewerApp {
             self.date_age_colors_enabled.to_string(),
         ));
         prefs.push((
+            crate::ui::row_color::PREFERENCE_KEY,
+            self.color_rules_name_only.to_string(),
+        ));
+        prefs.push((
+            crate::ui::snap_grid::PREFERENCE_KEY,
+            self.workspace_snap_divisions.to_string(),
+        ));
+        prefs.push((
             crate::app::subtree_search_state::PREFERENCE_KEY,
             self.local_search_include_subfolders.to_string(),
         ));

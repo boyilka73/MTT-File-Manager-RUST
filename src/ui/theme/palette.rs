@@ -22,7 +22,7 @@ pub fn border(ctx: &Context, legacy: Color32) -> Color32 {
 }
 
 /// Semantic colors shared by the file manager and standalone viewer chrome.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub background: Color32,
     pub surface: Color32,

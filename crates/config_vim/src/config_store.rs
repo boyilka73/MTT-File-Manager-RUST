@@ -274,6 +274,11 @@ impl ConfigStore {
 /// Default external editor.
 pub const DEFAULT_EDITOR: &str = "notepad.exe";
 
+/// Сколько ждём «хвост» событий одного сохранения перед чтением файла.
+const COALESCE_WINDOW: Duration = Duration::from_millis(120);
+/// Шаг ожидания хвоста.
+const COALESCE_STEP: Duration = Duration::from_millis(40);
+
 fn read_to_string(path: &Path) -> Result<String, ConfigError> {
     std::fs::read_to_string(path).map_err(|error| ConfigError::Io {
         path: path.display().to_string(),
@@ -321,14 +326,32 @@ impl ConfigWatcher {
             .spawn(move || {
                 use std::sync::atomic::Ordering;
 
+                // Последняя отданная конфигурация: одно сохранение файла даёт
+                // пачку событий notify, повтор того же содержимого не нужен.
+                let mut last: Option<AppConfig> = None;
                 while !worker_stop.load(Ordering::Relaxed) {
                     match raw_receiver.recv_timeout(Duration::from_millis(250)) {
                         Ok(Ok(event)) => {
                             if !touches_config(&event) {
                                 continue;
                             }
+                            // Склеиваем «хвост» событий одного сохранения.
+                            let coalesce_until = std::time::Instant::now() + COALESCE_WINDOW;
+                            while std::time::Instant::now() < coalesce_until {
+                                match raw_receiver.recv_timeout(COALESCE_STEP) {
+                                    Ok(Ok(next)) if touches_config(&next) => continue,
+                                    Ok(_) | Err(RecvTimeoutError::Timeout) => break,
+                                    Err(RecvTimeoutError::Disconnected) => return,
+                                }
+                            }
                             let message = match store.load() {
-                                Ok(outcome) => ConfigEvent::Reloaded(Box::new(outcome.loaded)),
+                                Ok(outcome) => {
+                                    if last.as_ref() == Some(&outcome.loaded.config) {
+                                        continue;
+                                    }
+                                    last = Some(outcome.loaded.config.clone());
+                                    ConfigEvent::Reloaded(Box::new(outcome.loaded))
+                                }
                                 Err(error) => ConfigEvent::Failed(error.to_string()),
                             };
                             if sender.send(message).is_err() {

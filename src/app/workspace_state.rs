@@ -580,13 +580,19 @@ impl WorkspaceUiState {
     }
 
     /// Подхватывает сохранённую тему при старте.
-    pub fn restore_theme(&mut self) {
+    ///
+    /// Возвращает `true`, если в профиле был файл темы: тогда старт применяет
+    /// пресет к визуалу, а не только режим светлый/тёмный.
+    pub fn restore_theme(&mut self) -> bool {
         let path = self.theme_path();
-        if path.exists() {
-            if let Err(error) = self.theme.load(&path) {
-                log::warn!("[workspace] тема не загрузилась: {error}");
-            }
+        if !path.exists() {
+            return false;
         }
+        if let Err(error) = self.theme.load(&path) {
+            log::warn!("[workspace] тема не загрузилась: {error}");
+            return false;
+        }
+        true
     }
 }
 

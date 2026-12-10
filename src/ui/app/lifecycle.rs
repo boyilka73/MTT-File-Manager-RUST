@@ -64,8 +64,11 @@ pub fn handle_startup_sequence(
                 "[STARTUP-TIMELINE] tick 1 (cloak + geometry) t_ms={}",
                 crate::app::startup_timeline::elapsed_ms()
             );
-            // Frame 1: Apply saved theme before anything else
-            crate::ui::theme::apply_theme_visuals(ctx, app.theme_mode);
+            // Frame 1: Apply saved theme before anything else. Пресет из профиля
+            // уже применён в init — не перебиваем его обычным режимом.
+            if crate::ui::theme::current_palette(ctx).is_none() {
+                crate::ui::theme::apply_theme_visuals(ctx, app.theme_mode);
+            }
 
             // Frame 1: Apply saved geometry while window is hidden. Maximizing
             // a hidden window shows it, so cloak it first.

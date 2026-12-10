@@ -63,8 +63,7 @@ pub(crate) fn prepare_list_item_resources(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn render_list_item(
-    ui: &mut Ui,
+pub(super) fn render_list_item(    ui: &mut Ui,
     i: usize,
     stripe_row: usize,
     item: &FileEntry,
@@ -152,6 +151,13 @@ pub(super) fn render_list_item(
             ctx.rectangle_selection_state
                 .map(|state| state.preview_contains(i)),
         );
+        // Правило раскраски: цвет строки считается один раз на элемент.
+        let rule_color = if selected {
+            None
+        } else {
+            super::color_rules::rule_color(&ctx.color_rules, item, ctx.rule_now_secs)
+        };
+        let name_only = crate::ui::row_color::name_only(ui.ctx());
         let hovered = matches!(ctx.last_input, crate::app::state::LastInput::Mouse)
             && response.hovered()
             && !selected;
@@ -160,6 +166,11 @@ pub(super) fn render_list_item(
         let mut visual = rect;
         visual.max.x -= 8.0;
         crate::ui::list_stripes::paint(ui, visual, stripe_row);
+        // По умолчанию красится вся строка; имя — только по флагу настроек.
+        if let Some(color) = rule_color.filter(|_| !name_only) {
+            ui.painter()
+                .rect_filled(visual, 4.0, crate::ui::row_color::row_fill(color));
+        }
         if selected {
             ui.painter().rect_stroke(
                 visual,
@@ -208,20 +219,10 @@ pub(super) fn render_list_item(
         let text_color = if selected {
             crate::ui::theme::selection_text_color(ui.ctx())
         } else {
-            // Этап 3: правило раскраски применяется к невыделенным строкам.
+            // Имя красится правилом только в режиме «только имя».
             let accent = crate::ui::theme::text_color(ui.ctx());
-            let input = mtt_workspace_ui::RuleInput {
-                name: &item.name,
-                size: item.size,
-                is_dir: item.is_dir,
-                hidden: item.is_hidden,
-                system: false,
-                git: mtt_workspace_ui::GitStatus::Clean,
-                modified: item.modified,
-                now: ctx.rule_now_secs,
-            };
-            match ctx.color_rules.color_for(&input) {
-                Some([r, g, b]) => Color32::from_rgb(r, g, b),
+            match rule_color.filter(|_| name_only) {
+                Some(color) => color,
                 None => accent,
             }
         }

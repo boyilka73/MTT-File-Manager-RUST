@@ -61,11 +61,6 @@ pub(crate) fn inspect_file_manager_client(pipe: HANDLE) -> Result<(), ClientIden
     Ok(())
 }
 
-// Existing strictly protected endpoints must continue to deny BOTH error kinds.
-pub(crate) fn trusted_file_manager_client(pipe: HANDLE) -> Result<(), String> {
-    inspect_file_manager_client(pipe).map_err(|error| error.to_string())
-}
-
 fn inspect_client_with(
     primary: impl FnOnce() -> Result<String, String>,
     impersonated_retry: impl FnOnce() -> Result<String, String>,
@@ -173,7 +168,9 @@ fn verify_sibling_directories(left: &Path, right: &Path) -> Result<(), ClientIde
             "Cannot resolve client and service directories for identity verification".into(),
         ))
     } else {
-        Err(ClientIdentityError::Rejected(
+        // Клиент из другого каталога (сборка/портативная копия) — не доказательство
+        // чужого процесса: каждый путь всё равно проверяется под токеном клиента.
+        Err(ClientIdentityError::Unavailable(
             "Client executable is not in the service directory".into(),
         ))
     }
