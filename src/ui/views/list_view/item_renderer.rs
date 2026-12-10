@@ -169,7 +169,7 @@ pub(super) fn render_list_item(    ui: &mut Ui,
         // По умолчанию красится вся строка; имя — только по флагу настроек.
         if let Some(color) = rule_color.filter(|_| !name_only) {
             ui.painter()
-                .rect_filled(visual, 4.0, crate::ui::row_color::row_fill(color));
+                .rect_filled(visual, 4.0, crate::ui::row_color::row_fill(ui.ctx(), color));
         }
         if selected {
             ui.painter().rect_stroke(

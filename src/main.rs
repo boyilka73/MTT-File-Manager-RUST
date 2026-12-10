@@ -378,11 +378,21 @@ fn main() -> eframe::Result<()> {
             mtt_file_manager::infrastructure::windows::command_prompt::run_helper(helper_args);
         std::process::exit(code);
     }
-    if helper_flag.is_some_and(|arg| {
+    if helper_flag.as_ref().is_some_and(|arg| {
         arg == mtt_file_manager::infrastructure::windows::folder_access::HELPER_FLAG
     }) {
         let code =
             mtt_file_manager::infrastructure::windows::folder_access::run_helper(helper_args);
+        std::process::exit(code);
+    }
+
+    if helper_flag.as_ref().is_some_and(|arg| {
+        arg == mtt_file_manager::infrastructure::windows::search_service_install::HELPER_FLAG
+    }) {
+        let code =
+            mtt_file_manager::infrastructure::windows::search_service_install::run_helper(
+                helper_args,
+            );
         std::process::exit(code);
     }
 

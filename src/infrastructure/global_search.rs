@@ -658,8 +658,18 @@ fn ensure_service_image_is_sibling(service_image_path: &str) -> Result<(), Strin
         return Ok(());
     }
 
+    // Установленная служба живёт в Program Files, приложение может быть в dist —
+    // сверяемся с зарегистрированным ImagePath, а не с папкой текущего exe.
+    if let Some(registered) = crate::infrastructure::windows::search_service_install::installed_path()
+    {
+        if paths_equivalent_case_insensitive(&registered, std::path::Path::new(service_image_path))
+        {
+            return Ok(());
+        }
+    }
+
     Err(format!(
-        "Server executable is not in the app directory: {}",
+        "Server executable is not the registered service: {}",
         service_image_path
     ))
 }

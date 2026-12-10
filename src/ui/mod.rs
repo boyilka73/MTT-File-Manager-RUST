@@ -40,6 +40,7 @@ pub mod tab_bar;
 pub(crate) mod tab_drag_preview;
 pub(crate) mod tag_icon;
 pub mod theme;
+pub mod text_contrast;
 pub mod toolbar;
 pub(crate) mod video_overlay;
 pub mod views;

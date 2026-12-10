@@ -444,6 +444,14 @@ impl ImageViewerApp {
             self.color_rules_name_only.to_string(),
         ));
         prefs.push((
+            crate::ui::row_color::OPACITY_KEY,
+            self.color_rules_opacity.to_string(),
+        ));
+        prefs.push((
+            crate::ui::text_contrast::PREFERENCE_KEY,
+            self.theme_text_contrast.key().to_string(),
+        ));
+        prefs.push((
             crate::ui::snap_grid::PREFERENCE_KEY,
             self.workspace_snap_divisions.to_string(),
         ));

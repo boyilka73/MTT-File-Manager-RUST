@@ -199,6 +199,7 @@ fn theme_preset_reaches_visuals_and_outranks_the_mode_palette() {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 fn debug_overlays_are_disabled_after_every_theme_application() {
     let ctx = egui::Context::default();
     apply_theme_visuals(&ctx, ThemeMode::Light);
@@ -209,4 +210,11 @@ fn debug_overlays_are_disabled_after_every_theme_application() {
     apply_theme_definition(&ctx, &preset);
     assert!(!ctx.global_style().debug.warn_if_rect_changes_id);
     assert!(!ctx.global_style().debug.show_unaligned);
+}
+
+#[test]
+fn id_clash_warnings_are_disabled_in_every_build() {
+    let ctx = egui::Context::default();
+    apply_theme_visuals(&ctx, ThemeMode::Dark);
+    assert!(!ctx.options(|options| options.warn_on_id_clash));
 }

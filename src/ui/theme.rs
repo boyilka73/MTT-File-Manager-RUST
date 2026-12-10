@@ -258,6 +258,8 @@ fn apply_resolved_theme_visuals(ctx: &egui::Context, mode: ThemeMode, dark: bool
         ctx.set_visuals(egui::Visuals::light());
     }
     if let Some(p) = palette::for_mode(mode) {
+        let mut p = p;
+        crate::ui::text_contrast::apply(&mut p, crate::ui::text_contrast::current(ctx));
         ctx.global_style_mut(|style| p.apply(&mut style.visuals));
     }
     apply_scroll_style(ctx);
@@ -281,6 +283,8 @@ pub fn apply_viewer_visuals(ctx: &egui::Context, mode: ThemeMode) {
     });
     ctx.set_visuals(viewer_visuals(dark));
     if let Some(p) = palette::for_mode(mode) {
+        let mut p = p;
+        crate::ui::text_contrast::apply(&mut p, crate::ui::text_contrast::current(ctx));
         ctx.global_style_mut(|style| p.apply(&mut style.visuals));
     }
     apply_scroll_style(ctx);
@@ -292,6 +296,10 @@ pub fn apply_viewer_visuals(ctx: &egui::Context, mode: ThemeMode) {
 /// Гасит встроенную отладку egui: красные рамки «id between passes» и оранжевые
 /// метки невыровненных виджетов рисовались поверх наших кнопок.
 pub fn disable_egui_debug_overlays(ctx: &egui::Context) {
+    // Красная рамка и «🔥» от egui: конфликт Id виджетов рисуется в debug-сборках.
+    ctx.options_mut(|options| options.warn_on_id_clash = false);
+    // `Style::debug` существует только в debug-сборках — в release его просто нет.
+    #[cfg(debug_assertions)]
     ctx.global_style_mut(|style| {
         style.debug.warn_if_rect_changes_id = false;
         style.debug.show_unaligned = false;
@@ -350,7 +358,8 @@ pub fn apply_theme_definition(ctx: &egui::Context, theme: &mtt_workspace_ui::The
     } else {
         egui::Visuals::light()
     });
-    let p = palette_from_theme(theme);
+    let mut p = palette_from_theme(theme);
+    crate::ui::text_contrast::apply(&mut p, crate::ui::text_contrast::current(ctx));
     remember_palette(ctx, Some(p));
     ctx.global_style_mut(|style| p.apply(&mut style.visuals));
     apply_scroll_style(ctx);

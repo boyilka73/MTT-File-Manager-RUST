@@ -239,6 +239,8 @@ impl ImageViewerApp {
             list_stripes_enabled,
             date_age_colors_enabled,
             color_rules_name_only,
+            color_rules_opacity,
+            theme_text_contrast,
             workspace_snap_divisions,
             always_on_top,
             local_search_include_subfolders,
@@ -478,6 +480,7 @@ impl ImageViewerApp {
             folder_load_failure_sender,
             folder_load_error: None,
             folder_access: Default::default(),
+            search_service: Default::default(),
             network_location_wizard: Default::default(),
             network_drive_dialog: Default::default(),
             is_loading_folder: false,
@@ -910,6 +913,8 @@ impl ImageViewerApp {
             list_stripes_enabled,
             date_age_colors_enabled,
             color_rules_name_only,
+            color_rules_opacity,
+            theme_text_contrast,
             workspace_snap_divisions,
             always_on_top,
             clipboard_highlights,
@@ -1073,6 +1078,10 @@ impl ImageViewerApp {
         crate::ui::list_stripes::remember(&ctx, list_stripes_enabled);
         crate::ui::date_age_colors::remember(&ctx, date_age_colors_enabled);
         crate::ui::row_color::remember(&ctx, color_rules_name_only);
+        crate::ui::row_color::remember_opacity(&ctx, color_rules_opacity);
+        crate::ui::text_contrast::remember(&ctx, theme_text_contrast);
+        // Тема уже применена выше — перекрашиваем текст под выбранный контраст.
+        crate::ui::theme::apply_theme_visuals(&ctx, theme_mode);
         crate::ui::snap_grid::remember(&ctx, workspace_snap_divisions);
         if always_on_top {
             crate::ui::always_on_top::apply(&ctx, true);

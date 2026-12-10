@@ -53,7 +53,25 @@ pub(super) fn show(ui: &mut egui::Ui, rules: &[ColorRule], height: f32) {
                     || theme::text_color(ui.ctx()),
                     |[r, g, b]| egui::Color32::from_rgb(r, g, b),
                 );
+            let row_tint = compiled
+                .as_ref()
+                .and_then(|compiled| compiled.color_for(&input))
+                .map(|[r, g, b]| {
+                    crate::ui::row_color::row_fill(
+                        ui.ctx(),
+                        egui::Color32::from_rgb(r, g, b),
+                    )
+                });
+            let name_only = crate::ui::row_color::name_only(ui.ctx());
             ui.horizontal(|ui| {
+                if let Some(tint) = row_tint.filter(|_| !name_only) {
+                    // Как в списке: подсветка всей строки под текстом.
+                    let rect = egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        egui::vec2(ui.available_width(), 18.0),
+                    );
+                    ui.painter().rect_filled(rect, 4.0, tint);
+                }
                 ui.label(egui::RichText::new(name).size(12.0).color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if !is_dir {

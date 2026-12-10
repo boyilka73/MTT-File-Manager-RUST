@@ -293,6 +293,7 @@ pub struct ImageViewerApp {
     pub folder_load_failure_sender: Sender<(usize, FolderLoadError)>,
     pub folder_load_error: Option<FolderLoadError>,
     pub folder_access: crate::app::operations::folder_access::FolderAccessState,
+    pub search_service: crate::app::operations::search_service::SearchServiceState,
     pub(crate) network_location_wizard:
         crate::app::operations::network_location_wizard::NetworkLocationWizardState,
     pub(crate) network_drive_dialog:
@@ -846,6 +847,10 @@ pub struct ImageViewerApp {
     pub date_age_colors_enabled: bool,
     /// Красить правилом только имя файла, а не всю строку.
     pub color_rules_name_only: bool,
+    /// Сочность подсветки строки под цвет правила (0..100).
+    pub color_rules_opacity: u8,
+    /// Читаемость текста темы: авто-инверсия или ручной выбор.
+    pub theme_text_contrast: crate::ui::text_contrast::TextContrast,
     /// Число делений магнитной сетки `Quadro-View` (2..64).
     pub workspace_snap_divisions: u32,
     pub always_on_top: bool,

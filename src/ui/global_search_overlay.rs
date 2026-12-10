@@ -192,6 +192,9 @@ pub fn render_global_search_overlay(app: &mut ImageViewerApp, ctx: &egui::Contex
                                 egui::Color32::from_rgb(200, 80, 80)
                             }),
                         );
+                        if !service_starting {
+                            render_service_fix_button(ui, app);
+                        }
                     } else if app.global_search.total_indexed == 0 {
                         ui.label(
                             egui::RichText::new(&*t!("search.index_preparing"))
@@ -1112,6 +1115,34 @@ fn popup_menu_item(
     );
 
     response
+}
+
+/// Кнопка «Включить службу»: поднимает остановленную службу через UAC.
+fn render_service_fix_button(ui: &mut egui::Ui, app: &mut ImageViewerApp) {
+    // Кнопка имеет смысл только если служба действительно не в порядке.
+    if !app.search_service_needs_attention() && !app.search_service_busy() {
+        return;
+    }
+    let busy = app.search_service_busy();
+    let outcome = app.search_service_outcome();
+    let label = if busy {
+        t!("search.service_fixing")
+    } else if outcome == Some(true) {
+        t!("search.service_fixed")
+    } else {
+        t!("search.service_fix")
+    };
+    let button = ui.add_enabled(
+        !busy,
+        egui::Button::new(egui::RichText::new(label).size(11.0)),
+    );
+    if button.clicked() {
+        app.start_search_service_update();
+        ui.ctx().request_repaint();
+    }
+    if outcome == Some(false) {
+        button.on_hover_text(t!("search.service_fix_failed"));
+    }
 }
 
 /// Toggles `tag_id` membership in the given filter, transitioning between

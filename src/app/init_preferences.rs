@@ -38,6 +38,8 @@ pub(super) struct StartupPreferences {
     pub(super) list_stripes_enabled: bool,
     pub(super) date_age_colors_enabled: bool,
     pub(super) color_rules_name_only: bool,
+    pub(super) color_rules_opacity: u8,
+    pub(super) theme_text_contrast: crate::ui::text_contrast::TextContrast,
     pub(super) workspace_snap_divisions: u32,
     pub(super) always_on_top: bool,
     pub(super) local_search_include_subfolders: bool,
@@ -467,6 +469,16 @@ impl StartupPreferences {
             color_rules_name_only: crate::ui::row_color::from_preference(
                 prefs
                     .get(crate::ui::row_color::PREFERENCE_KEY)
+                    .map(String::as_str),
+            ),
+            color_rules_opacity: crate::ui::row_color::opacity_from_preference(
+                prefs
+                    .get(crate::ui::row_color::OPACITY_KEY)
+                    .map(String::as_str),
+            ),
+            theme_text_contrast: crate::ui::text_contrast::from_preference(
+                prefs
+                    .get(crate::ui::text_contrast::PREFERENCE_KEY)
                     .map(String::as_str),
             ),
             workspace_snap_divisions: crate::ui::snap_grid::from_preference(

@@ -305,6 +305,24 @@ fn paint_dividers(
         let key = split_spring_key(&handle.path, handle.direction);
         let divider = to_egui(handle.divider);
         ui.painter().rect_filled(divider, 0.0, color);
+        // Натянутый магнит подсвечивает границу прямо пропорционально натяжению.
+        let magnet_key = ui.id().with(("quadro_magnet", key));
+        let magnet = crate::ui::snap_grid::magnet(ui.ctx(), magnet_key);
+        if magnet.attached().is_some() && magnet.stretch() > 0.01 {
+            let accent = crate::ui::theme::accent_color(ui.ctx());
+            let alpha = (150.0 * magnet.stretch()) as u8;
+            ui.painter().rect_filled(
+                divider,
+                0.0,
+                egui::Color32::from_rgba_unmultiplied(
+                    accent.r(),
+                    accent.g(),
+                    accent.b(),
+                    alpha,
+                ),
+            );
+            ui.ctx().request_repaint();
+        }
         let hit = divider.expand(2.0);
         let response = ui.interact(
             hit,
@@ -324,12 +342,19 @@ fn paint_dividers(
                 let free = ui.input(|input| input.modifiers.alt);
                 let ratio = if app.workspace.snap_enabled && !free {
                     let divisions = crate::ui::snap_grid::divisions(ui.ctx());
-                    let held = held_ratio(ui.ctx(), key, handle.ratio);
-                    crate::ui::snap_grid::resolve(under_cursor, held, divisions)
+                    let dt = ui.input(|input| input.stable_dt);
+                    let magnet_key = ui.id().with(("quadro_magnet", key));
+                    let mut magnet = crate::ui::snap_grid::magnet(ui.ctx(), magnet_key);
+                    // Старт перетаскивания: держимся за исходную точку — отрыв сразу дешёвый.
+                    if response.drag_started() {
+                        magnet.begin(handle.ratio, divisions);
+                    }
+                    let ratio = magnet.ratio(under_cursor, divisions, dt);
+                    crate::ui::snap_grid::remember_magnet(ui.ctx(), magnet_key, magnet);
+                    ratio
                 } else {
                     under_cursor
                 };
-                remember_held_ratio(ui.ctx(), key, ratio);
                 if app.workspace.layout.set_ratio(&handle.path, ratio) {
                     // Пружина доводит границу плавно, без рывка в кадре.
                     let mut springs = std::mem::take(&mut app.workspace.springs);
@@ -340,6 +365,11 @@ fn paint_dividers(
             }
         }
         if response.drag_stopped() {
+            // Отпустили — магнит снова цепляется за ближайшую точку без натяжения.
+            crate::ui::snap_grid::forget_magnet(
+                ui.ctx(),
+                ui.id().with(("quadro_magnet", key)),
+            );
             app.workspace.persist_session();
         }
     }
@@ -402,22 +432,6 @@ fn sync_followers(app: &mut ImageViewerApp) {
             panel.is_recycle_bin_view = path == crate::domain::special_paths::RECYCLE_BIN_VIEW_ID;
         }
     }
-}
-
-/// Ключ временных данных с последней прилипшей долей разделителя.
-fn held_key(spring_key: u64) -> egui::Id {
-    egui::Id::new(("quadro_snap_held", spring_key))
-}
-
-/// Последняя точка, за которую держится разделитель.
-fn held_ratio(ctx: &egui::Context, spring_key: u64, fallback: f32) -> f32 {
-    ctx.data(|data| data.get_temp::<f32>(held_key(spring_key)))
-        .filter(|value| value.is_finite())
-        .unwrap_or(fallback)
-}
-
-fn remember_held_ratio(ctx: &egui::Context, spring_key: u64, ratio: f32) {
-    ctx.data_mut(|data| data.insert_temp(held_key(spring_key), ratio));
 }
 
 /// Создаёт снапшоты для панелей, появившихся после смены пресета.
