@@ -61,7 +61,7 @@ impl ImageViewerApp {
             }
             Command::Preview => self.toggle_preview_panel(),
             Command::Sidebar => self.toggle_left_sidebar(),
-            Command::DualPanel => self.dual_panel_toggle(),
+            Command::QuadroView => crate::ui::app::panels::content::quadro::toggle(self),
             Command::GlobalSearch => self.toggle_global_search(),
             Command::SelectAll => {
                 self.select_all_current_items();

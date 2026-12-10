@@ -126,7 +126,7 @@ impl InactiveItemsRebuildRegistry {
     pub(crate) fn try_begin(&self, tab_id: usize, slot: RebuildSlot) -> bool {
         let mut slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
         let key = (tab_id, slot);
-        if slots.contains(&key) || slots.len() >= MAX_INACTIVE_ITEMS_REBUILD_SLOTS * 2 {
+        if slots.contains(&key) || slots.len() >= MAX_INACTIVE_ITEMS_REBUILD_SLOTS {
             return false;
         }
         slots.insert(key)

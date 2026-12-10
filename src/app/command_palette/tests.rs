@@ -29,7 +29,7 @@ fn commands_show_current_bindings_including_the_fixed_panel_shortcut() {
     bindings.set(ShortcutAction::GlobalSearch, custom);
     assert_eq!(Command::GlobalSearch.binding(&bindings), Some(custom));
     assert_eq!(
-        Command::DualPanel.binding(&bindings),
+        Command::QuadroView.binding(&bindings),
         Some(ShortcutBinding::ctrl_shift(eframe::egui::Key::D))
     );
     for (command, action) in [

@@ -129,6 +129,8 @@ const STATUS_RETRY_COUNT: usize = 1;
 const MIN_QUERY_LEN_FOR_EXACT_TOTAL_COUNT: usize = 2;
 const ACTIVE_STATUS_POLL_MS: u64 = 250;
 const IDLE_STATUS_POLL_MS: u64 = 1_000;
+/// Пока сервис недоступен, опрашивать его реже: иначе WARN забивает консоль.
+const OFFLINE_STATUS_POLL_MS: u64 = 5_000;
 
 fn is_transient_ipc_error(message: &str) -> bool {
     let m = message.to_ascii_lowercase();
@@ -166,9 +168,12 @@ fn volume_is_preparing_folder_sizes(volume: &VolumeStatus) -> bool {
     volume.sizes_loading || volume.access_scope_progress.is_some()
 }
 
+/// Интервал опроса статуса. `recovering` — сервис уже признан недоступным:
+/// переходные IPC-ошибки всё равно повторяются, поэтому опрос замедляется.
 fn status_poll_interval(
     tracking_active: bool,
     service_available: bool,
+    recovering: bool,
     volumes: &[VolumeStatus],
 ) -> Option<std::time::Duration> {
     if !tracking_active {
@@ -176,8 +181,9 @@ fn status_poll_interval(
     }
 
     Some(
-        if !service_available
-            || volumes.is_empty()
+        if !service_available || recovering {
+            std::time::Duration::from_millis(OFFLINE_STATUS_POLL_MS)
+        } else if volumes.is_empty()
             || volumes.iter().any(|volume| {
                 volume_is_actively_scanning(volume) || volume_is_preparing_folder_sizes(volume)
             })
@@ -273,12 +279,21 @@ fn refresh_and_send_status(
             {
                 *last_known_available = false;
             }
-            if let Some(error) = last_error.as_deref() {
-                log::warn!(
-                    "[GLOBAL-SEARCH] Service status refresh failed attempts={} consecutive_failures={} reason={}",
-                    STATUS_RETRY_COUNT,
+            // Логируем только смену состояния: иначе WARN повторяется каждый опрос.
+            if *consecutive_failures == OFFLINE_FAILURE_THRESHOLD {
+                if let Some(error) = last_error.as_deref() {
+                    log::warn!(
+                        "[GLOBAL-SEARCH] Service status refresh failed after {} attempts, backing off: {}",
+                        *consecutive_failures,
+                        error
+                    );
+                }
+            } else if *consecutive_failures < OFFLINE_FAILURE_THRESHOLD {
+                log::debug!(
+                    "[GLOBAL-SEARCH] Service status refresh retry {}/{}: {}",
                     *consecutive_failures,
-                    error
+                    OFFLINE_FAILURE_THRESHOLD,
+                    last_error.as_deref().unwrap_or_default()
                 );
             }
         }
@@ -287,10 +302,12 @@ fn refresh_and_send_status(
         if *consecutive_failures >= OFFLINE_FAILURE_THRESHOLD {
             *last_known_available = false;
         }
-        log::warn!(
-            "[GLOBAL-SEARCH] Search service ping failed consecutive_failures={}",
-            *consecutive_failures
-        );
+        if *consecutive_failures == OFFLINE_FAILURE_THRESHOLD {
+            log::warn!(
+                "[GLOBAL-SEARCH] Search service ping failed after {} attempts, backing off",
+                *consecutive_failures
+            );
+        }
     }
 
     let service_volume_letters = service_volume_letters(last_known_status_volumes);
@@ -349,6 +366,7 @@ fn start_mtt_search_worker(
                 match status_poll_interval(
                     status_tracking_active,
                     last_known_available,
+                    consecutive_failures >= OFFLINE_FAILURE_THRESHOLD,
                     &last_known_status_volumes,
                 ) {
                     Some(timeout) => match receiver.recv_timeout(timeout) {

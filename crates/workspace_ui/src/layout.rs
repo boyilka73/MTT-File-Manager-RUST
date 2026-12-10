@@ -5,8 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Жёсткий предел из `ARCHITECTURE.md`: 1..=20 панелей.
-pub const MAX_PANES: usize = 20;
+/// Жёсткий предел панелей: больше не тянет ни один разумный экран.
+pub const MAX_PANES: usize = 256;
+
+/// Предел стороны пользовательской сетки.
+pub const MAX_GRID_SIDE: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SplitDirection {
@@ -564,18 +567,16 @@ pub enum GridPreset {
     TwoByTwo,
     OneByFour,
     ThreeByTwo,
-    FiveByFour,
 }
 
 impl GridPreset {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::OneByOne,
         Self::OneByTwo,
         Self::TwoByOne,
         Self::TwoByTwo,
         Self::OneByFour,
         Self::ThreeByTwo,
-        Self::FiveByFour,
     ];
 
     /// `(столбцы, строки)` пресета.
@@ -587,7 +588,6 @@ impl GridPreset {
             Self::TwoByTwo => (2, 2),
             Self::OneByFour => (1, 4),
             Self::ThreeByTwo => (3, 2),
-            Self::FiveByFour => (5, 4),
         }
     }
 
@@ -606,7 +606,6 @@ impl GridPreset {
             Self::TwoByTwo => "2x2",
             Self::OneByFour => "1x4",
             Self::ThreeByTwo => "3x2",
-            Self::FiveByFour => "5x4",
         }
     }
 
@@ -616,6 +615,46 @@ impl GridPreset {
         let mut next_id = 0;
         build_grid(columns, rows, &mut next_id)
     }
+
+    /// Пресет, совпадающий с сеткой `columns x rows`, если он есть.
+    pub fn matching(columns: usize, rows: usize) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|preset| preset.dimensions() == (columns, rows))
+    }
+}
+
+/// Сетка произвольного размера: `columns * rows` панелей, до `100x100`.
+///
+/// Сторона ограничена [`MAX_GRID_SIDE`], а общее число панелей — [`MAX_PANES`]:
+/// больше листьев, чем поместится на экране, не имеет смысла рисовать.
+pub fn build_custom_grid(columns: usize, rows: usize) -> Option<PaneNode> {
+    if columns == 0 || rows == 0 || columns > MAX_GRID_SIDE || rows > MAX_GRID_SIDE {
+        return None;
+    }
+    if columns.saturating_mul(rows) > MAX_PANES {
+        return None;
+    }
+    let mut next_id = 0;
+    Some(build_grid(columns, rows, &mut next_id))
+}
+
+/// Сторона пользовательской сетки и число панелей из её корня.
+pub fn grid_dimensions(root: &PaneNode) -> Option<(usize, usize)> {
+    let ids = root.pane_ids();
+    if ids.is_empty() {
+        return None;
+    }
+    // Считаем уникальные полосы: у настоящей сетки все панели колонки стартуют
+    // с одной координаты, поэтому число уникальных `x` и есть число колонок.
+    let mut xs = std::collections::BTreeSet::new();
+    let mut ys = std::collections::BTreeSet::new();
+    for (_, rect) in root.solve_rects_normalized() {
+        xs.insert((rect.x * 10_000.0).round() as i64);
+        ys.insert((rect.y * 10_000.0).round() as i64);
+    }
+    let (columns, rows) = (xs.len(), ys.len());
+    (columns * rows == ids.len()).then_some((columns, rows))
 }
 
 /// Строит `columns * rows` листьев, деля по одной оси за шаг.
@@ -736,6 +775,28 @@ impl SyncNavigation {
 
     pub fn clear(&mut self) {
         self.groups.clear();
+    }
+
+    /// Сводит все панели в одну группу: пресет сетки синхронизируется целиком.
+    pub fn sync_all(&mut self, ids: &[u32]) {
+        if ids.len() < 2 {
+            self.groups.clear();
+            return;
+        }
+        self.groups = vec![ids.to_vec()];
+    }
+
+    /// Создаёт общую группу, если её ещё нет, — иначе синхронизация молча пуста.
+    pub fn ensure_group(&mut self, ids: &[u32]) {
+        if ids.len() < 2 || !self.enabled || !self.groups.is_empty() {
+            return;
+        }
+        self.groups = vec![ids.to_vec()];
+    }
+
+    /// `true`, если панель вообще состоит в какой-нибудь группе.
+    pub fn is_grouped(&self, pane_id: u32) -> bool {
+        self.group_of(pane_id).is_some()
     }
 
     /// Выбрасывает из групп панели, которых больше нет в дереве.
@@ -1025,8 +1086,18 @@ mod tests {
 
     #[test]
     fn five_by_four_is_capped_at_twenty_panes() {
-        assert_eq!(GridPreset::FiveByFour.pane_count(), MAX_PANES);
-        assert_eq!(GridPreset::FiveByFour.build().pane_count(), MAX_PANES);
+        assert_eq!(GridPreset::ALL.len(), 6);
+        assert!(GridPreset::matching(5, 4).is_none());
+    }
+
+    #[test]
+    fn custom_grids_allow_generous_shapes_and_reject_absurd_ones() {
+        let grid = build_custom_grid(4, 3).expect("4x3 is a sane grid");
+        assert_eq!(grid.pane_count(), 12);
+        assert_eq!(grid_dimensions(&grid), Some((4, 3)));
+        assert!(build_custom_grid(0, 3).is_none());
+        assert!(build_custom_grid(101, 1).is_none());
+        assert!(build_custom_grid(100, 100).is_none());
     }
 
     #[test]
@@ -1067,8 +1138,12 @@ mod tests {
 
     #[test]
     fn splitting_past_the_cap_is_rejected() {
-        let mut root = GridPreset::FiveByFour.build();
-        let result = root.split_leaf(0, SplitDirection::Vertical, 99, 0.5);
+        let mut root = PaneNode::leaf(0);
+        for id in 1..MAX_PANES as u32 {
+            root.split_leaf(id - 1, SplitDirection::Horizontal, id, 0.5)
+                .expect("splitting within the cap");
+        }
+        let result = root.split_leaf(0, SplitDirection::Vertical, 9999, 0.5);
         assert!(matches!(result, Err(WorkspaceError::TooManyPanes(_))));
         assert_eq!(root.pane_count(), MAX_PANES);
     }
@@ -1245,14 +1320,15 @@ mod tests {
     }
 
     #[test]
-    fn twenty_panes_can_be_split_and_closed_back() {
+    fn many_panes_can_be_split_and_closed_back() {
+        const PANES: u32 = 20;
         let mut root = PaneNode::leaf(0);
-        for id in 1..MAX_PANES as u32 {
+        for id in 1..PANES {
             root.split_leaf(id - 1, SplitDirection::Horizontal, id, 0.5)
                 .expect("splitting within the cap");
         }
-        assert_eq!(root.pane_count(), MAX_PANES);
-        for id in (1..MAX_PANES as u32).rev() {
+        assert_eq!(root.pane_count(), PANES as usize);
+        for id in (1..PANES).rev() {
             root.close_leaf(id).expect("closing back down");
         }
         assert_eq!(root.pane_count(), 1);

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 mod loading_state;
 mod panel_focus;
-mod quadro;
+pub(crate) mod quadro;
 
 // M-12: Per-frame cache for "current folder" FileEntry (when no file is selected).
 // Keyed by (current_path, modified_hint, created_hint, drive_info_epoch);

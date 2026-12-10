@@ -13,8 +13,6 @@ use std::sync::OnceLock;
 pub enum PersistJob {
     /// `session.toml` с активной панелью и путями.
     Session(SessionState),
-    /// `workspaces\<name>.toml`.
-    Workspace(WorkspaceLayout),
     /// `config.toml` с цветовыми правилами и токенами темы.
     ColorRules(Vec<ColorRule>),
     /// `theme.toml` активной темы (запись в фоне).
@@ -69,11 +67,6 @@ fn run_writer(receiver: Receiver<PersistJob>, store: WorkspaceStore, config_path
             PersistJob::Session(session) => {
                 if let Err(error) = store.save_session(&session) {
                     log::warn!("[workspace] не удалось сохранить session.toml: {error}");
-                }
-            }
-            PersistJob::Workspace(layout) => {
-                if let Err(error) = store.save(&layout) {
-                    log::warn!("[workspace] не удалось сохранить workspace: {error}");
                 }
             }
             PersistJob::ColorRules(rules) => {
@@ -149,6 +142,15 @@ pub struct WorkspaceUiState {
     pub layout: PaneNode,
     /// Активный пресет сетки, если он выбран из тулбара.
     pub preset: GridPreset,
+    /// Сторона пользовательской сетки в редакторе.
+    pub grid_columns: usize,
+    pub grid_rows: usize,
+    /// «Магнитная» сетка: границы прилипают к ровным долям.
+    pub snap_enabled: bool,
+    /// Имя пресета, ожидающего подтверждения удаления.
+    pub pending_delete: Option<String>,
+    /// Кэш имён сохранённых пресетов: диск читается только при изменениях.
+    pub preset_names: Vec<String>,
     /// Пружины границ и размеров.
     pub springs: SpringPool,
     /// Нативный менеджер тем.
@@ -193,6 +195,11 @@ impl WorkspaceUiState {
         Self {
             layout: GridPreset::OneByOne.build(),
             preset: GridPreset::OneByOne,
+            grid_columns: 2,
+            grid_rows: 2,
+            snap_enabled: true,
+            pending_delete: None,
+            preset_names: Vec::new(),
             springs: SpringPool::new(),
             theme: ThemeManager::new(),
             color_rules: CompiledColorRules::default(),
@@ -229,13 +236,51 @@ impl WorkspaceUiState {
     /// Переключает пресет: дерево пересобирается, лишние снапшоты удаляются.
     pub fn apply_preset(&mut self, preset: GridPreset) {
         self.preset = preset;
-        self.layout = preset.build();
+        self.apply_grid(preset.build());
+    }
+
+    /// Ставит готовое дерево и подчищает состояние панелей под него.
+    pub fn apply_grid(&mut self, layout: mtt_workspace_ui::PaneNode) {
+        self.layout = layout;
         let ids = self.layout.pane_ids();
         self.prune_panels(&ids);
         if !ids.contains(&self.active_pane) {
             self.active_pane = ids.first().copied().unwrap_or(0);
         }
         self.springs.retain(|key| ids.iter().any(|id| u64::from(*id) == key));
+        // Пресет — это одна общая сетка, поэтому синхронизация охватывает все панели.
+        if self.sync.enabled {
+            self.sync.sync_all(&ids);
+        }
+    }
+
+    /// Применяет сетку `columns x rows` из редактора пользовательских пресетов.
+    pub fn apply_custom_grid(
+        &mut self,
+        columns: usize,
+        rows: usize,
+    ) -> Result<(), mtt_workspace_ui::WorkspaceError> {
+        let Some(layout) = mtt_workspace_ui::build_custom_grid(columns, rows) else {
+            return Err(mtt_workspace_ui::WorkspaceError::TooManyPanes(
+                columns.saturating_mul(rows),
+            ));
+        };
+        self.preset = GridPreset::matching(columns, rows).unwrap_or(GridPreset::OneByOne);
+        self.grid_columns = columns;
+        self.grid_rows = rows;
+        self.apply_grid(layout);
+        Ok(())
+    }
+
+    /// Включает и выключает синхронную навигацию, сразу собирая группу панелей.
+    pub fn set_sync_enabled(&mut self, enabled: bool) {
+        self.sync.enabled = enabled;
+        if enabled {
+            let ids = self.layout.pane_ids();
+            self.sync.sync_all(&ids);
+        } else {
+            self.sync.clear();
+        }
     }
 
     /// Закрывает панель и чистит связанные снапшоты и группы.
@@ -314,12 +359,22 @@ impl WorkspaceUiState {
     }
 
     /// Сохраняет текущее дерево как именованное рабочее пространство.
+    ///
+    /// Пишет синхронно: пользователь ждёт файл сразу (проверка имени, загрузка),
+    /// а сам файл крошечный — кадр это не задерживает.
     pub fn save_workspace(&mut self, name: &str) -> Result<(), mtt_workspace_ui::WorkspaceError> {
         let layout = WorkspaceLayout::new(name, self.layout.clone())?;
-        if let Some(worker) = &self.persist {
-            worker.submit(PersistJob::Workspace(layout));
-        }
+        self.store.save(&layout)?;
         self.workspace_name = Some(name.to_string());
+        Ok(())
+    }
+
+    /// Удаляет пресет и сбрасывает ссылку на него, если он был активным.
+    pub fn delete_preset(&mut self, name: &str) -> Result<(), mtt_workspace_ui::WorkspaceError> {
+        self.store.delete(name)?;
+        if self.workspace_name.as_deref() == Some(name) {
+            self.workspace_name = None;
+        }
         Ok(())
     }
 
@@ -332,8 +387,26 @@ impl WorkspaceUiState {
         if !ids.contains(&self.active_pane) {
             self.active_pane = ids.first().copied().unwrap_or(0);
         }
+        if let Some((columns, rows)) = mtt_workspace_ui::grid_dimensions(&self.layout) {
+            self.grid_columns = columns;
+            self.grid_rows = rows;
+            self.preset = GridPreset::matching(columns, rows).unwrap_or(self.preset);
+        }
+        if self.sync.enabled {
+            self.sync.sync_all(&ids);
+        }
         self.workspace_name = Some(name.to_string());
         Ok(())
+    }
+
+    pub fn delete_workspace(&self, name: &str) -> Result<(), mtt_workspace_ui::WorkspaceError> {
+        self.store.delete(name)
+    }
+
+    /// `true`, если пространство с таким именем уже сохранено.
+    pub fn workspace_exists(&self, name: &str) -> bool {
+        let file = format!("{}.toml", mtt_workspace_ui::sanitize_name(name));
+        self.store.workspaces_dir().join(file).is_file()
     }
 
     pub fn list_workspaces(&self) -> Vec<String> {
@@ -363,11 +436,19 @@ impl WorkspaceUiState {
             if let Some(name) = &session.workspace_name {
                 if let Ok(layout) = self.store.load(name) {
                     self.layout = layout.root;
+                    if let Some((columns, rows)) = mtt_workspace_ui::grid_dimensions(&self.layout) {
+                        self.grid_columns = columns;
+                        self.grid_rows = rows;
+                        self.preset = GridPreset::matching(columns, rows).unwrap_or(self.preset);
+                    }
                 }
             }
             let ids = self.layout.pane_ids();
             if !ids.contains(&self.active_pane) {
                 self.active_pane = ids.first().copied().unwrap_or(0);
+            }
+            if self.sync.enabled {
+                self.sync.sync_all(&ids);
             }
             if let Some(panel) = self.panels.get_mut(&self.active_pane) {
                 let active = self.active_pane;
@@ -376,6 +457,7 @@ impl WorkspaceUiState {
                 }
             }
             self.last_session = Some(session);
+            self.refresh_preset_names();
         }
     }
 
@@ -405,6 +487,12 @@ impl WorkspaceUiState {
     /// Имена сохранённых рабочих пространств для тулбара.
     pub fn workspace_names(&self) -> Vec<String> {
         self.list_workspaces()
+    }
+
+    /// Обновляет кэш имён пресетов, если набор на диске изменился.
+    pub fn refresh_preset_names(&mut self) {
+        let names = self.list_workspaces();
+        self.preset_names = names;
     }
 
     /// Создаёт снапшот новой панели, наследуя путь от соседней.
@@ -563,6 +651,8 @@ pub fn toggle_quadro(app: &mut crate::app::state::ImageViewerApp, enabled: bool)
         app.workspace.active_path = path.clone();
         app.dual_panel_disable();
         app.workspace.enabled = true;
+        app.workspace.pending_delete = None;
+        app.workspace.refresh_preset_names();
         app.workspace.persist_session();
         app.sync_thumbnail_generation_gate();
         app.notifications
@@ -571,8 +661,11 @@ pub fn toggle_quadro(app: &mut crate::app::state::ImageViewerApp, enabled: bool)
         let path = app.navigation_state.current_path.clone();
         app.workspace.active_path = path.clone();
         app.workspace.enabled = false;
+        app.workspace.pending_delete = None;
         app.workspace.persist_session();
         app.sync_thumbnail_generation_gate();
+        app.notifications
+            .info(rust_i18n::t!("workspace.disabled").to_string());
     }
 }
 

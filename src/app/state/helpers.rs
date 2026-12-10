@@ -170,6 +170,8 @@ fn thumbnail_scroll_is_settling_at(last_scroll_time: Instant, now: Instant) -> b
 const FRAME_HITCH_THRESHOLD_MS: f32 = 25.0;
 /// Minimum spacing between `[PERF] frame hitch` log lines.
 const FRAME_HITCH_LOG_COOLDOWN: Duration = Duration::from_millis(500);
+/// Только такие провалы пишутся в WARN: остальное уходит в debug, чтобы не спамить консоль.
+const FRAME_HITCH_WARN_MS: f32 = 120.0;
 const FRAME_GAP_TRACE_ENV: &str = "MTT_TRACE_FRAME_GAPS";
 /// Ignore the first frames of a session: window creation and first paints take
 /// longer than a steady-state frame and are not hitches.
@@ -585,7 +587,12 @@ impl ImageViewerApp {
                 now.saturating_duration_since(previous),
                 repaint_requested,
             );
-            log::warn!(
+            log::log!(
+                if interval_ms >= FRAME_HITCH_WARN_MS {
+                    log::Level::Warn
+                } else {
+                    log::Level::Debug
+                },
                 "[PERF] frame hitch interval_ms={:.0} prev_update_ms={:.1} post_ui_gap_ms={:.1} repaint_requested={} viewport_active={} scrolling={} burst={} folder_previews_loading={} pending_thumbs={} pending_uploads={} textures={}/{} backend={}",
                 interval_ms,
                 self.last_actual_frame_ms,
@@ -1126,7 +1133,12 @@ impl ImageViewerApp {
                 repaint_requested,
             );
         }
-        log::warn!(
+        log::log!(
+            if gap_ms >= FRAME_HITCH_WARN_MS {
+                log::Level::Warn
+            } else {
+                log::Level::Debug
+            },
             "[PERF] paint gap kind={} gap_ms={:.0} repaint_requested={} viewport_active={} previous_active={} scrolling={} pending_thumbs={} pending_uploads={} textures={}/{} backend={}",
             kind,
             gap_ms,

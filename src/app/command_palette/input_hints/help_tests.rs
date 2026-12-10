@@ -31,6 +31,6 @@ fn every_command_has_help_and_keyboard_hints_follow_remappings() {
             assert!(text.contains("Ctrl+Shift+K"), "{command:?}: {text}");
         }
     }
-    assert!(help(Command::DualPanel, &shortcuts).contains("Ctrl+Shift+D"));
+    assert!(help(Command::QuadroView, &shortcuts).contains("Ctrl+Shift+D"));
     assert!(!help(Command::ClearSelection, &shortcuts).contains("%{"));
 }

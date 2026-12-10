@@ -15,8 +15,9 @@ pub use color_rules::{
     RuleInput,
 };
 pub use layout::{
-    default_profile_dir, sanitize_name, GridPreset, PaneNode, Rect, SessionState, SplitDirection,
-    SplitHandle, SyncNavigation, TabState, WorkspaceLayout, WorkspaceStore, MAX_PANES,
+    build_custom_grid, default_profile_dir, grid_dimensions, sanitize_name, GridPreset, PaneNode,
+    Rect, SessionState, SplitDirection, SplitHandle, SyncNavigation, TabState, WorkspaceLayout,
+    WorkspaceStore, MAX_GRID_SIDE, MAX_PANES,
 };
 pub use spring::{
     SpringAnimator, SpringPool, DEFAULT_RESPONSE_SECS, MAX_RESPONSE_SECS, MIN_RESPONSE_SECS,

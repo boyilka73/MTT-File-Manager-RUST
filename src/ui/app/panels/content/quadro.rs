@@ -4,8 +4,17 @@ use crate::app::workspace_state;
 use crate::app::ImageViewerApp;
 use crate::ui::widgets;
 use eframe::egui;
-use mtt_workspace_ui::{GridPreset, Rect, SplitDirection};
+use mtt_workspace_ui::{Rect, SplitDirection};
 use rust_i18n::t;
+
+mod toolbar;
+mod toolbar_actions;
+
+/// Переключает `Quadro-View`: кнопка тулбара, `Ctrl+Shift+D` и палитра команд.
+pub(crate) fn toggle(app: &mut ImageViewerApp) {
+    let enabled = app.workspace.enabled;
+    workspace_state::toggle_quadro(app, !enabled);
+}
 
 /// Высота заголовка панели.
 const PANE_HEADER_HEIGHT: f32 = 24.0;
@@ -13,6 +22,8 @@ const PANE_HEADER_HEIGHT: f32 = 24.0;
 const TOOLBAR_HEIGHT: f32 = 30.0;
 /// Минимальный размер панели, чтобы её вообще имело смысл рисовать.
 const MIN_PANE_SIZE: f32 = 48.0;
+/// Шаг «магнитной» сетки: граница прилипает к 1/2, 1/3, 1/4 доли.
+const SNAP_STEP: f32 = 0.25;
 
 /// Ключ пружины разделителя: старший бит помечает пружины сплитов.
 fn split_spring_key(path: &[usize], direction: SplitDirection) -> u64 {
@@ -42,7 +53,9 @@ fn from_egui(rect: egui::Rect) -> Rect {
 
 /// Полный кадр `Quadro-View`: панель управления, панели и границы.
 pub(super) fn render(app: &mut ImageViewerApp, ui: &mut egui::Ui) {
-    render_toolbar(app, ui);
+    toolbar::render(app, ui, TOOLBAR_HEIGHT);
+    // Окно удаления рисуется поверх панелей, но в том же кадре.
+    toolbar_actions::delete_confirmation(app, ui.ctx());
 
     let area = ui.available_rect_before_wrap().intersect(ui.clip_rect());
     if area.width() <= 1.0 || area.height() <= 1.0 {
@@ -94,119 +107,6 @@ pub(super) fn render(app: &mut ImageViewerApp, ui: &mut egui::Ui) {
     handle_pane_click(app, ui, &rects, &handles);
     app.workspace.sync_session_path(app.navigation_state.current_path.clone());
     app.workspace.persist_session();
-}
-
-/// Панель управления: пресеты, синхронизация, рабочие пространства.
-fn render_toolbar(app: &mut ImageViewerApp, ui: &mut egui::Ui) {
-    let width = ui.available_width();
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, TOOLBAR_HEIGHT),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.add_space(2.0);
-            ui.label(
-                egui::RichText::new(t!("workspace.title").to_string())
-                    .size(11.0)
-                    .color(crate::ui::theme::secondary_text_color(ui.ctx())),
-            );
-            ui.add_space(6.0);
-
-            let mut requested_preset = None;
-            for preset in GridPreset::ALL {
-                let active = app.workspace.preset == preset;
-                if ui
-                    .add(
-                        egui::Button::new(egui::RichText::new(preset.label()).size(11.0))
-                            .selected(active)
-                            .min_size(egui::vec2(34.0, 20.0)),
-                    )
-                    .clicked()
-                {
-                    requested_preset = Some(preset);
-                }
-            }
-            if let Some(preset) = requested_preset {
-                app.workspace.apply_preset(preset);
-                app.workspace.persist_session();
-            }
-
-            ui.add_space(8.0);
-            let mut sync_enabled = app.workspace.sync.enabled;
-            if ui
-                .add(
-                    egui::Button::new(
-                        egui::RichText::new(t!("workspace.sync_navigation").to_string()).size(11.0),
-                    )
-                    .selected(sync_enabled),
-                )
-                .clicked()
-            {
-                sync_enabled = !sync_enabled;
-                app.workspace.sync.enabled = sync_enabled;
-            }
-
-            ui.add_space(8.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut app.workspace.name_input)
-                    .hint_text(t!("workspace.name_hint"))
-                    .desired_width(120.0),
-            );
-            let can_save = !app.workspace.name_input.trim().is_empty();
-            if ui
-                .add_enabled(
-                    can_save,
-                    egui::Button::new(egui::RichText::new(t!("workspace.save").to_string()).size(11.0)),
-                )
-                .clicked()
-            {
-                let name = app.workspace.name_input.clone();
-                if let Err(error) = app.workspace.save_workspace(&name) {
-                    app.notifications
-                        .warning(t!("workspace.save_failed", error = error.to_string()).to_string());
-                }
-            }
-
-            let names = app.workspace.workspace_names();
-            if !names.is_empty() {
-                let mut requested_load = None;
-                egui::ComboBox::from_id_salt("quadro_workspaces")
-                    .width(120.0)
-                    .selected_text(
-                        app.workspace
-                            .workspace_name
-                            .clone()
-                            .unwrap_or_else(|| t!("workspace.load").to_string()),
-                    )
-                    .show_ui(ui, |ui| {
-                        for name in names {
-                            if ui.selectable_label(false, &name).clicked() {
-                                requested_load = Some(name);
-                            }
-                        }
-                    });
-                if let Some(name) = requested_load {
-                    if let Err(error) = app.workspace.load_workspace(&name) {
-                        app.notifications.warning(
-                            t!("workspace.load_failed", error = error.to_string()).to_string(),
-                        );
-                    }
-                    app.workspace.persist_session();
-                }
-            }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(
-                        egui::Button::new(egui::RichText::new(t!("workspace.exit").to_string()).size(11.0)),
-                    )
-                    .on_hover_text(t!("workspace.exit_hint"))
-                    .clicked()
-                {
-                    workspace_state::toggle_quadro(app, false);
-                }
-            });
-        },
-    );
 }
 
 /// Пружины границ: логика мгновенная, рисуются анимированные пропорции.
@@ -270,12 +170,17 @@ fn render_pane_header(app: &mut ImageViewerApp, ui: &mut egui::Ui, pane_id: u32,
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if pane_id != 0 || app.workspace.layout.pane_count() > 1 {
+                        let close_hint = if app.workspace.layout.pane_count() > 1 {
+                            t!("workspace.close_pane")
+                        } else {
+                            t!("workspace.close_last_pane")
+                        };
                         if widgets::toggle_icon_button_sized(
                             ui,
                             &mut app.svg_icon_manager,
                             "minimize_2",
                             false,
-                            &t!("workspace.close_pane"),
+                            &close_hint,
                             12.0,
                             2.0,
                             0.0,
@@ -335,6 +240,7 @@ fn render_pane_header(app: &mut ImageViewerApp, ui: &mut egui::Ui, pane_id: u32,
         }
     }
     if close_request {
+        // Закрытие последней панели выходит из `Quadro-View`, а не игнорируется.
         if app.workspace.layout.pane_count() > 1 {
             let closed = app.workspace.close_pane(pane_id);
             if let Err(error) = closed {
@@ -342,6 +248,10 @@ fn render_pane_header(app: &mut ImageViewerApp, ui: &mut egui::Ui, pane_id: u32,
                     .warning(t!("workspace.close_failed", error = error.to_string()).to_string());
             }
             app.workspace.persist_session();
+            ui.ctx().request_repaint();
+        } else {
+            let enabled = app.workspace.enabled;
+            workspace_state::toggle_quadro(app, !enabled);
             ui.ctx().request_repaint();
         }
     }
@@ -407,7 +317,15 @@ fn paint_dividers(
         }
         if response.dragged() {
             if let Some(pointer) = ui.input(|input| input.pointer.interact_pos()) {
-                let ratio = handle.ratio_at((pointer.x, pointer.y));
+                let mut ratio = handle.ratio_at((pointer.x, pointer.y));
+                // «Магнитная» сетка округляет долю до ровных шагов.
+                if app.workspace.snap_enabled {
+                    ratio = snap_ratio(ratio);
+                }
+                // Alt удерживает свободное перемещение, даже когда магнит включён.
+                if ui.input(|input| input.modifiers.alt) {
+                    ratio = handle.ratio_at((pointer.x, pointer.y));
+                }
                 if app.workspace.layout.set_ratio(&handle.path, ratio) {
                     ui.ctx().request_repaint();
                 }
@@ -478,6 +396,12 @@ fn sync_followers(app: &mut ImageViewerApp) {
     }
 }
 
+/// Округляет долю до ровных шагов сетки.
+fn snap_ratio(ratio: f32) -> f32 {
+    let shares = (1.0 / SNAP_STEP).round().max(1.0);
+    (ratio * shares).round() / shares
+}
+
 /// Создаёт снапшоты для панелей, появившихся после смены пресета.
 fn ensure_panes_seeded(app: &mut ImageViewerApp) {
     let seed = app.navigation_state.current_path.clone();
@@ -524,5 +448,13 @@ mod tests {
         let key = split_spring_key(&[0, 1], SplitDirection::Vertical);
         // Старший бит свободен для идентификаторов панелей (их < 20).
         assert!(key & (1 << 63) != 0);
+    }
+
+    #[test]
+    fn snapping_lands_on_even_shares() {
+        assert!((super::snap_ratio(0.51) - 0.5).abs() < 1e-6);
+        assert!((super::snap_ratio(0.24) - 0.25).abs() < 1e-6);
+        assert!((super::snap_ratio(0.62) - 0.5).abs() < 1e-6);
+        assert!((super::snap_ratio(1.0) - 1.0).abs() < 1e-6);
     }
 }

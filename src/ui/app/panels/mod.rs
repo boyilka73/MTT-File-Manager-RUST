@@ -1,7 +1,7 @@
 use crate::app::ImageViewerApp;
 use eframe::egui;
 
-mod content;
+pub(crate) mod content;
 mod folder_error;
 mod panel_tab_bar;
 mod sidebar_actions;

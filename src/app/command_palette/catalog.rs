@@ -18,7 +18,7 @@ pub(crate) enum Command {
     PreviousView,
     Preview,
     Sidebar,
-    DualPanel,
+    QuadroView,
     GlobalSearch,
     SelectAll,
     ClearSelection,
@@ -52,7 +52,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     Command::PreviousView,
     Command::Preview,
     Command::Sidebar,
-    Command::DualPanel,
+    Command::QuadroView,
     Command::GlobalSearch,
     Command::SelectAll,
     Command::ClearSelection,
@@ -74,7 +74,8 @@ impl Command {
         self.shortcut()
             .map(|action| shortcuts.get(action))
             .or_else(|| {
-                (self == Self::DualPanel).then(|| ShortcutBinding::ctrl_shift(eframe::egui::Key::D))
+                // Quadro-View стоит на фиксированном сочетании и заменяет две панели.
+                (self == Self::QuadroView).then(|| ShortcutBinding::ctrl_shift(eframe::egui::Key::D))
             })
     }
 
@@ -96,7 +97,7 @@ impl Command {
             Self::PreviousView => "command_palette.previous_view",
             Self::Preview => "command_palette.preview",
             Self::Sidebar => "command_palette.sidebar",
-            Self::DualPanel => "command_palette.dual_panel",
+            Self::QuadroView => "command_palette.dual_panel",
             Self::GlobalSearch => "command_palette.global_search",
             Self::SelectAll => "command_palette.select_all",
             Self::ClearSelection => "command_palette.clear_selection",
@@ -132,7 +133,7 @@ impl Command {
             Self::PreviousView => "command_help.previous_view",
             Self::Preview => "command_help.preview",
             Self::Sidebar => "command_help.sidebar",
-            Self::DualPanel => "command_help.dual_panel",
+            Self::QuadroView => "command_help.dual_panel",
             Self::GlobalSearch => "command_help.global_search",
             Self::SelectAll => "command_help.select_all",
             Self::ClearSelection => "command_help.clear_selection",
@@ -164,7 +165,7 @@ impl Command {
             | Self::PreviousView
             | Self::Preview
             | Self::Sidebar
-            | Self::DualPanel => "command_palette.views",
+            | Self::QuadroView => "command_palette.views",
             Self::GlobalSearch => "command_palette.search",
             Self::SelectAll | Self::ClearSelection | Self::InvertSelection => {
                 "command_palette.selection"

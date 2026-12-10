@@ -427,7 +427,7 @@ pub fn handle_input(app: &mut ImageViewerApp, ctx: &egui::Context) {
 
         // ── DUAL PANEL SHORTCUTS ──
         // Tab (no modifiers) = switch active panel when dual panel is enabled
-        // Ctrl+Shift+D = toggle dual panel on/off
+        // Ctrl+Shift+D = toggle Quadro-View (it replaces dual panel)
         if super::dual_panel_input::consume_panel_tab(
             ctx,
             app.dual_panel_enabled && !app.command_palette_blocked(),
@@ -447,7 +447,7 @@ pub fn handle_input(app: &mut ImageViewerApp, ctx: &egui::Context) {
                 })
             });
             if ctrl_shift_d {
-                app.dual_panel_toggle();
+                crate::ui::app::panels::content::quadro::toggle(app);
                 user_active = true;
             }
 
