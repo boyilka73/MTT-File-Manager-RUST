@@ -14,7 +14,7 @@ use windows::Win32::System::Services::{
     CloseServiceHandle, ControlService, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx,
     StartServiceW, SC_HANDLE, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_CONTROL_STOP,
     SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_STATUS, SERVICE_STATUS_PROCESS,
-    SERVICE_STOP,
+    SERVICE_STOP, SERVICE_STOPPED,
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -107,10 +107,18 @@ pub fn update_needed() -> bool {
     let Some(source) = app_sibling() else {
         return false;
     };
-    let size = |path: &Path| std::fs::metadata(path).map(|meta| meta.len()).ok();
-    match (size(&source), size(&target)) {
-        (Some(new), Some(old)) => new != old,
-        (Some(_), None) => false,
+    // Равный размер не значит «та же сборка»: сравниваем ещё и время правки.
+    let metadata = |path: &Path| std::fs::metadata(path).ok();
+    match (metadata(&source), metadata(&target)) {
+        (Some(new), Some(old)) => {
+            if new.len() != old.len() {
+                return true;
+            }
+            match (new.modified(), old.modified()) {
+                (Ok(new_at), Ok(old_at)) => new_at > old_at,
+                _ => false,
+            }
+        }
         _ => false,
     }
 }
@@ -199,14 +207,12 @@ pub fn run_helper(args: impl IntoIterator<Item = OsString>) -> i32 {
             eprintln!("[SEARCH-SERVICE] cannot open the service for stopping");
             return 5;
         }
-        // Служба останавливается асинхронно — ждём, пока отпустит файл.
-        for _ in 0..100 {
-            if state() != ServiceState::Running {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
+        // Служба останавливается асинхронно — ждём именно STOPPED, иначе файл ещё занят.
+        if !wait_until_stopped(std::time::Duration::from_secs(30)) {
+            eprintln!("[SEARCH-SERVICE] service did not stop in time");
+            return 9;
         }
-        if let Err(error) = std::fs::copy(source, &target) {
+        if let Err(error) = copy_with_retry(source, &target) {
             eprintln!("[SEARCH-SERVICE] copy failed: {error}");
             return 6;
         }
@@ -227,6 +233,51 @@ pub fn run_helper(args: impl IntoIterator<Item = OsString>) -> i32 {
         return 8;
     }
     0
+}
+
+/// Точный STOPPED: STOP_PENDING ещё держит exe, копировать нельзя.
+fn wait_until_stopped(limit: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + limit;
+    while std::time::Instant::now() < deadline {
+        match raw_state() {
+            Some(status) if status.dwCurrentState == SERVICE_STOPPED => return true,
+            None => return false,
+            _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
+    false
+}
+
+/// Копия с повторами: антивирус может держать файл ещё мгновение после остановки.
+fn copy_with_retry(source: &Path, target: &Path) -> std::io::Result<()> {
+    let mut last = None;
+    for attempt in 0..20 {
+        match std::fs::copy(source, target) {
+            Ok(_) => return Ok(()),
+            Err(error) => {
+                last = Some(error);
+                std::thread::sleep(std::time::Duration::from_millis(150 * (attempt + 1) as u64));
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("copy failed")))
+}
+
+/// Сырое состояние службы: `None` — служба недоступна.
+fn raw_state() -> Option<SERVICE_STATUS_PROCESS> {
+    let service = open_service(SERVICE_QUERY_STATUS)?;
+    let _guard = ServiceHandle(service);
+    let mut status = SERVICE_STATUS_PROCESS::default();
+    let mut needed = 0u32;
+    let bytes = unsafe {
+        std::slice::from_raw_parts_mut(
+            (&mut status as *mut SERVICE_STATUS_PROCESS).cast::<u8>(),
+            std::mem::size_of::<SERVICE_STATUS_PROCESS>(),
+        )
+    };
+    unsafe { QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, Some(bytes), &mut needed) }
+        .ok()
+        .map(|_| status)
 }
 
 /// Один и тот же файл с точностью до регистра и канонического пути.
@@ -322,5 +373,34 @@ mod tests {
     #[test]
     fn service_exe_name_matches_the_client_checks() {
         assert_eq!(SERVICE_EXE, "mtt-search-service.exe");
+    }
+
+    #[test]
+    fn wait_until_stopped_gives_up_without_a_service() {
+        // В тестовой среде службы нет: ожидание обязано вернуться, а не зависнуть.
+        let started = std::time::Instant::now();
+        assert!(!wait_until_stopped(std::time::Duration::from_millis(250)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn copy_with_retry_reports_a_missing_source_instead_of_panicking() {
+        let dir = std::env::temp_dir().join("mtt-copy-retry-test");
+        let absent = dir.join("absent.bin");
+        let target = dir.join("target.bin");
+        let result = copy_with_retry(&absent, &target);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn copy_with_retry_overwrites_an_existing_target() {
+        let dir = std::env::temp_dir().join("mtt-copy-retry-ok");
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let source = dir.join("source.bin");
+        let target = dir.join("target.bin");
+        std::fs::write(&source, b"new-build").expect("write source");
+        std::fs::write(&target, b"old").expect("write target");
+        copy_with_retry(&source, &target).expect("copy");
+        assert_eq!(std::fs::read(&target).expect("read"), b"new-build");
     }
 }
