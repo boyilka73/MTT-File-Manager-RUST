@@ -63,10 +63,12 @@ impl XlsxRenderWorker {
         let (request_tx, request_rx) = bounded(8);
         let (event_tx, event_rx) = bounded(1);
 
-        std::thread::Builder::new()
+        let render_spawn = std::thread::Builder::new()
             .name("xlsx-render".to_owned())
-            .spawn(move || worker_loop(path, request_rx, event_tx, repaint))
-            .expect("spawn XLSX render worker");
+            .spawn(move || worker_loop(path, request_rx, event_tx, repaint));
+        if let Err(error) = render_spawn {
+            log::error!("[XLSX] render worker failed to spawn: {error}");
+        }
 
         Self {
             request_tx,

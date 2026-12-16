@@ -17,12 +17,9 @@ impl ImageViewerApp {
         if self.tab_manager.active().dual_panel_tabs.is_some() {
             self.sync_to_tab();
             let current_panel = self.dual_panel_active;
-            let tabs = self
-                .tab_manager
-                .active()
-                .dual_panel_tabs
-                .clone()
-                .expect("checked above");
+            let Some(tabs) = self.tab_manager.active().dual_panel_tabs.clone() else {
+                return;
+            };
             let pinned_snapshot = tabs.panel(current_panel).pinned_snapshot_for_resume();
             let Some(mut inactive_snapshot) = tabs
                 .panel(current_panel.other())
@@ -106,11 +103,10 @@ impl ImageViewerApp {
         self.dual_panel_enabled = true;
         let mut left = PanelSnapshot::from_app(self);
         left.compact_for_storage();
-        let mut right = self
-            .dual_panel_inactive_state
-            .as_ref()
-            .expect("right panel snapshot was initialized")
-            .clone();
+        let Some(inactive) = self.dual_panel_inactive_state.as_ref() else {
+            return;
+        };
+        let mut right = inactive.clone();
         right.compact_for_storage();
         self.tab_manager.active_mut().dual_panel_tabs = Some(DualPanelTabs::new(left, right));
         self.sync_thumbnail_generation_gate();

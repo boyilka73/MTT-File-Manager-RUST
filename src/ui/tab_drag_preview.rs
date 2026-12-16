@@ -137,13 +137,15 @@ impl TabDragPreview {
             // even with a zero duration. Never apply it to the committed order.
             let offset = if source.is_some() { offset } else { 0.0 };
             let is_source = source == Some(index) && pointer.is_some();
+            // is_source уже гарантирует Some; для остальных веток позиция не нужна.
+            let pointer = pointer.unwrap_or(rect.center());
             let delta = if is_source {
                 let origin = ui
                     .input(|input| input.pointer.press_origin())
                     .unwrap_or(rect.center());
                 match axis {
                     Axis::Horizontal => {
-                        let x = (rect.left() + pointer.unwrap().x - origin.x).clamp(
+                        let x = (rect.left() + pointer.x - origin.x).clamp(
                             strip.left(),
                             (strip.right() - rect.width()).max(strip.left()),
                         );
@@ -152,7 +154,7 @@ impl TabDragPreview {
                     Axis::Vertical => {
                         let grab_offset_y =
                             source_grab_offset_y.unwrap_or_else(|| origin.y - rect.top());
-                        let y = (pointer.unwrap().y - grab_offset_y).clamp(
+                        let y = (pointer.y - grab_offset_y).clamp(
                             strip.top(),
                             (strip.bottom() - rect.height()).max(strip.top()),
                         );

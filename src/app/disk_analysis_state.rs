@@ -227,14 +227,18 @@ impl DiskAnalysisState {
         let largest_generation = Arc::new(AtomicU64::new(0));
         let search_generation = Arc::new(AtomicU64::new(0));
         let worker_generation = active_generation.clone();
-        std::thread::Builder::new()
+        if let Err(error) = std::thread::Builder::new()
             .name("disk-analysis-worker".to_string())
             .spawn(move || worker_loop(req_receiver, res_sender, worker_generation))
-            .expect("disk analysis worker thread should spawn");
-        std::thread::Builder::new()
+        {
+            log::error!("[DISK-ANALYSIS] worker thread failed to spawn: {error}");
+        }
+        if let Err(error) = std::thread::Builder::new()
             .name("disk-analysis-query".to_string())
             .spawn(move || query_worker_loop(query_receiver, query_res_sender))
-            .expect("disk analysis query worker thread should spawn");
+        {
+            log::error!("[DISK-ANALYSIS] query worker thread failed to spawn: {error}");
+        }
 
         Self {
             drive_letter: None,

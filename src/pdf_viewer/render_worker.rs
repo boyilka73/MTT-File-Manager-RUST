@@ -128,7 +128,7 @@ impl RenderWorker {
         let (search_res_tx, search_res_rx) = crossbeam_channel::bounded(4);
         let (event_tx, event_rx) = crossbeam_channel::unbounded();
 
-        std::thread::Builder::new()
+        let render_spawn = std::thread::Builder::new()
             .name("pdf-render".into())
             .spawn(move || {
                 worker_loop(
@@ -146,8 +146,10 @@ impl RenderWorker {
                     search_res_tx,
                     repaint,
                 )
-            })
-            .expect("spawn pdf-render thread");
+            });
+        if let Err(error) = render_spawn {
+            log::error!("[PDF] render worker failed to spawn: {error}");
+        }
 
         Self {
             tx: req_tx,

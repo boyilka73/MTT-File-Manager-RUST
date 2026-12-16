@@ -109,9 +109,7 @@ impl ChildIndex {
             };
             self.overlay.insert(parent, seed);
         }
-        self.overlay
-            .get_mut(&parent)
-            .expect("overlay entry just inserted")
+        self.overlay.entry(parent).or_default()
     }
 
     /// Add `child` under `parent` (no-op if already present).
@@ -169,10 +167,18 @@ impl ChildIndex {
                 continue;
             }
             dir_frns.push(parent);
-            offsets.push(u32::try_from(children.len()).expect("child index exceeds u32 offsets"));
+            let Ok(start) = u32::try_from(children.len()) else {
+                eprintln!("[CHILD-INDEX] too many children, keeping overlay instead of compacting");
+                return;
+            };
+            offsets.push(start);
             children.extend_from_slice(list);
         }
-        offsets.push(u32::try_from(children.len()).expect("child index exceeds u32 offsets"));
+        let Ok(end) = u32::try_from(children.len()) else {
+            eprintln!("[CHILD-INDEX] too many children, keeping overlay instead of compacting");
+            return;
+        };
+        offsets.push(end);
 
         self.dir_frns = dir_frns;
         self.offsets = offsets;

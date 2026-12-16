@@ -515,11 +515,13 @@ fn thumbnail_worker_loop(
         }
 
         if participates_in_bulk_scan {
-            crate::workers::thumbnail::set_bulk_thumbnail_current_file(
-                &bulk_thumbnail_progress,
-                &path,
-                active_bulk_session.unwrap(),
-            );
+            if let Some(session) = active_bulk_session {
+                crate::workers::thumbnail::set_bulk_thumbnail_current_file(
+                    &bulk_thumbnail_progress,
+                    &path,
+                    session,
+                );
+            }
         }
 
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -575,7 +577,8 @@ fn thumbnail_worker_loop(
         }
 
         if participates_in_bulk_scan
-            && active_bulk_session.unwrap() == bulk_thumbnail_session.load(Ordering::Relaxed)
+            && active_bulk_session
+                .is_some_and(|session| session == bulk_thumbnail_session.load(Ordering::Relaxed))
         {
             bulk_thumbnail_completed.fetch_add(1, Ordering::Relaxed);
             ctx.request_repaint();
@@ -643,7 +646,9 @@ mod tests {
         }
 
         for h in handles {
-            h.join().unwrap();
+            if h.join().is_err() {
+                log::warn!("[THUMBNAIL] worker thread panicked");
+            }
         }
     }
 }

@@ -72,7 +72,10 @@ impl OccurrenceIndex {
         let mut last = self.count;
         while first < last {
             let middle = first + (last - first) / 2;
-            if self.get(middle).expect("indexed occurrence") < target {
+            let Some(value) = self.get(middle) else {
+                break;
+            };
+            if value < target {
                 first = middle + 1;
             } else {
                 last = middle;
@@ -191,7 +194,9 @@ fn find_occurrences(
                     source_starts.pop_front();
                 }
                 if matched == normalized_query.len() {
-                    occurrences.push(*source_starts.front().expect("matched source character"));
+                    if let Some(position) = source_starts.front() {
+                        occurrences.push(*position);
+                    }
                     matched = prefix[matched - 1];
                 }
             }

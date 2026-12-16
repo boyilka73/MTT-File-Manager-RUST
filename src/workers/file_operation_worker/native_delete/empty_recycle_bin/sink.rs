@@ -111,12 +111,9 @@ impl IFileOperationProgressSink_Impl for EmptyRecycleBinSink_Impl {
                 }
             }
             let name = self.item_name(&psiitem);
-            self.tracking
-                .operation
-                .deletion
-                .as_ref()
-                .unwrap()
-                .set_current(name.as_deref().map(std::path::Path::new));
+            if let Some(deletion) = self.tracking.operation.deletion.as_ref() {
+                deletion.set_current(name.as_deref().map(std::path::Path::new));
+            }
         }
         Ok(())
     }

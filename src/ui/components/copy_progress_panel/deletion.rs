@@ -9,7 +9,9 @@ use std::sync::atomic::Ordering;
 mod confirmation;
 
 pub(super) fn card(ui: &mut egui::Ui, operation: &CopyOperation, paths: &[PathBuf]) -> bool {
-    let progress = operation.deletion.as_ref().unwrap();
+    let Some(progress) = operation.deletion.as_ref() else {
+        return false;
+    };
     let outcome = operation.outcome();
     let active = outcome.is_none();
     let cancelled = operation.progress.is_cancelled();

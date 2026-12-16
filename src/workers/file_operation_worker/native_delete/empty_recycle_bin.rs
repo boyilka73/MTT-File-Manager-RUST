@@ -107,7 +107,9 @@ fn handle(hwnd: SendHwnd, runtime: &Arc<CopyRuntime>) {
         Some(rust_i18n::t!("delete_engine.recycle_bin").to_string()),
     );
     let operation = &job.operation;
-    let progress = operation.deletion.as_ref().unwrap();
+    let Some(progress) = operation.deletion.as_ref() else {
+        return;
+    };
     let items = match recycle_bin::enumerate_recycle_bin_shell_items(|| {
         operation.progress.is_cancelled()
     }) {

@@ -237,7 +237,9 @@ pub(crate) fn poll(ctx: &egui::Context, db: &crate::infrastructure::app_state_db
         }
         Err(mpsc::TryRecvError::Disconnected) => None,
     };
-    let pending = state.pending.take().expect("pending font request");
+    let Some(pending) = state.pending.take() else {
+        return;
+    };
     // A result from before cancellation or from a row already passed over must
     // never replace the latest preview or the confirmed font.
     if state
@@ -248,7 +250,9 @@ pub(crate) fn poll(ctx: &egui::Context, db: &crate::infrastructure::app_state_db
         start_request(ctx, &mut state);
         return;
     }
-    let request = state.desired.take().expect("desired font request");
+    let Some(request) = state.desired.take() else {
+        return;
+    };
     state.unavailable = result.is_none();
     if let Some(fonts) = result {
         if request.commit {

@@ -25,7 +25,7 @@ pub(super) fn parse_identify(data: &[u8]) -> Result<NvmeIdentity, String> {
     if data.len() < 4096 || read_u16(data, 0)? == 0 {
         return Err("NVMe Identify Controller data is invalid".to_string());
     }
-    let model = parse_ascii(data.get(24..64).unwrap());
+    let model = parse_ascii(data.get(24..64).unwrap_or_default());
     if model.is_none() {
         return Err("NVMe Identify Controller model is invalid".to_string());
     }
@@ -53,9 +53,9 @@ pub(super) fn parse_identify(data: &[u8]) -> Result<NvmeIdentity, String> {
     };
 
     Ok(NvmeIdentity {
-        serial: parse_ascii(data.get(4..24).unwrap()),
+        serial: parse_ascii(data.get(4..24).unwrap_or_default()),
         model,
-        firmware: parse_ascii(data.get(64..72).unwrap()),
+        firmware: parse_ascii(data.get(64..72).unwrap_or_default()),
         standard,
         features,
     })

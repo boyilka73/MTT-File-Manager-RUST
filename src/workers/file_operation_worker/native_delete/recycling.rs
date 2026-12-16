@@ -98,7 +98,9 @@ fn run_with_recycler(
         ) -> windows::core::Result<recycle::BatchOutcome>
         + Sync,
 ) -> bool {
-    let progress = operation.deletion.as_ref().unwrap();
+    let Some(progress) = operation.deletion.as_ref() else {
+        return false;
+    };
     let mut pending: VecDeque<_> = paths.iter().cloned().collect();
     while !pending.is_empty() {
         if operation.progress.is_cancelled() {

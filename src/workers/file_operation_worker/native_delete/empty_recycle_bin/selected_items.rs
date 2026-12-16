@@ -44,7 +44,9 @@ fn handle(paths: &[PathBuf], hwnd: SendHwnd, runtime: &Arc<CopyRuntime>) {
     let label = rust_i18n::t!("delete_engine.recycle_bin").to_string();
     let job = runtime.start_delete_with_label(Vec::new(), true, Some(label));
     let operation = &job.operation;
-    let progress = operation.deletion.as_ref().unwrap();
+    let Some(progress) = operation.deletion.as_ref() else {
+        return;
+    };
 
     let selected = match select_items(paths, || operation.progress.is_cancelled()) {
         Ok(items) => items,

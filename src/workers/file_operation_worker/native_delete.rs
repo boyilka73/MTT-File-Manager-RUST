@@ -65,7 +65,9 @@ fn handle_with_confirmation(
     }
     let job = runtime.start_delete(paths.clone(), permanently);
     let operation = &job.operation;
-    let progress = operation.deletion.as_ref().unwrap();
+    let Some(progress) = operation.deletion.as_ref() else {
+        return false;
+    };
     let validated = paths
         .iter()
         .try_for_each(|path| {

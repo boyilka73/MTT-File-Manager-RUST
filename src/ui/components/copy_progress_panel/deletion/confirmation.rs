@@ -5,7 +5,9 @@ use eframe::egui::{self, RichText};
 use rust_i18n::t;
 
 pub(super) fn render(ui: &mut egui::Ui, operation: &CopyOperation, request: &Request) {
-    let deletion = operation.deletion.as_ref().unwrap();
+    let Some(deletion) = operation.deletion.as_ref() else {
+        return;
+    };
     let permanent = request.kind != Kind::Recycle;
     let message = match request.kind {
         Kind::Permanent | Kind::SelectedRecycleBinItems => t!(

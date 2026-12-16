@@ -51,7 +51,7 @@ impl DocxRenderWorker {
         // for the UI while the worker may be finishing the next page.
         let (event_tx, event_rx) = bounded(1);
 
-        std::thread::Builder::new()
+        let render_spawn = std::thread::Builder::new()
             .name("docx-render".to_owned())
             .spawn(move || {
                 worker_loop(
@@ -63,8 +63,10 @@ impl DocxRenderWorker {
                     repaint,
                     trace,
                 )
-            })
-            .expect("spawn DOCX render worker");
+            });
+        if let Err(error) = render_spawn {
+            log::error!("[DOCX] render worker failed to spawn: {error}");
+        }
 
         Self {
             request_tx,
@@ -149,7 +151,7 @@ fn worker_loop(
         DocxSearchIndex::new(renderer.search_display_list())
     };
     let search_repaint = repaint.clone();
-    std::thread::Builder::new()
+    let search_spawn = std::thread::Builder::new()
         .name("docx-search".to_owned())
         .spawn(move || {
             super::search::run_search_worker(
@@ -158,8 +160,10 @@ fn worker_loop(
                 search_result_tx,
                 search_repaint,
             )
-        })
-        .expect("spawn DOCX search worker");
+        });
+    if let Err(error) = search_spawn {
+        log::error!("[DOCX] search worker failed to spawn: {error}");
+    }
 
     trace.mark(Milestone::ReadyForPages);
     if event_tx
