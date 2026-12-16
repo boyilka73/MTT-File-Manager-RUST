@@ -60,7 +60,9 @@ impl Tracking {
         if items[index] == ItemState::Failed {
             return;
         }
-        let progress = self.operation.deletion.as_ref().unwrap();
+        let Some(progress) = self.operation.deletion.as_ref() else {
+            return;
+        };
         if result.is_err() {
             // A failed child makes the selected folder incomplete, but counts
             // as one failed root even when more descendants subsequently fail.
@@ -86,7 +88,9 @@ impl Tracking {
 
     pub(super) fn reconcile_item(&self, index: usize, present: bool) {
         let mut items = self.items.lock().unwrap_or_else(|e| e.into_inner());
-        let progress = self.operation.deletion.as_ref().unwrap();
+        let Some(progress) = self.operation.deletion.as_ref() else {
+            return;
+        };
         match (items[index], present) {
             (ItemState::Pending, false) => {
                 items[index] = ItemState::Removed;
@@ -133,8 +137,10 @@ impl Tracking {
             // Shell also aborts batches on errors: do not mask those failures
             // as a user cancellation merely because the aborted bit is set.
             || (matches!(result, Ok(true)) && error.is_none());
-        let progress = self.operation.deletion.as_ref().unwrap();
-        progress.set_current(None);
+        let progress = self.operation.deletion.as_ref();
+        if let Some(progress) = progress {
+            progress.set_current(None);
+        }
         // Missing callbacks do not prove a deletion error, nor success.
         let unconfirmed = !cancelled
             && self
@@ -142,7 +148,7 @@ impl Tracking {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .contains(&ItemState::Pending);
-        let failures = progress.failures.load(Ordering::Relaxed);
+        let failures = progress.map_or(0, |progress| progress.failures.load(Ordering::Relaxed));
         let operation_error = error.filter(|code| !is_cancellation(*code));
         if failures > 0 || operation_error.is_some() || unconfirmed {
             let mut messages = Vec::new();

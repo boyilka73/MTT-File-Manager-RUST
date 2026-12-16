@@ -122,7 +122,7 @@ impl ColumnState {
             sender,
             receiver,
             catalog_receiver,
-            values: LruCache::new(NonZeroUsize::new(8192).unwrap()),
+            values: LruCache::new(NonZeroUsize::new(8192).unwrap_or(std::num::NonZeroUsize::MIN)),
             pending: HashMap::new(),
             display_sources: Default::default(),
             sorting: sorting::ColumnSorting::new(),

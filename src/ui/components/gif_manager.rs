@@ -139,7 +139,7 @@ impl GifManager {
 
         Self {
             // Increase cache slots but use memory-based eviction logic
-            cache: LruCache::new(NonZeroUsize::new(100).expect("gif cache size must be non-zero")),
+            cache: LruCache::new(NonZeroUsize::new(100).unwrap_or(std::num::NonZeroUsize::MIN)),
             current_generation: Arc::new(AtomicUsize::new(0)),
             ui_ctx,
             max_memory_bytes: GIF_MAX_MEMORY_BYTES,

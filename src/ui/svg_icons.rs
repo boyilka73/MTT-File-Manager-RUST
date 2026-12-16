@@ -40,7 +40,7 @@ impl SvgIconManager {
     pub fn new() -> Self {
         Self {
             cache: LruCache::new(
-                NonZeroUsize::new(200).expect("svg icon cache size must be non-zero"),
+                NonZeroUsize::new(200).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
         }
     }

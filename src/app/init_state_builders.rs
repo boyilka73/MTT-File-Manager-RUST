@@ -156,10 +156,10 @@ pub(in crate::app) fn build_folder_size_state(
         cancel,
         latest_request_id,
         cache: LruCache::new(
-            NonZeroUsize::new(500).expect("folder_size cache size must be non-zero"),
+            NonZeroUsize::new(500).unwrap_or(std::num::NonZeroUsize::MIN),
         ),
         display_size_cache: LruCache::new(
-            NonZeroUsize::new(2000).expect("folder_size display cache size must be non-zero"),
+            NonZeroUsize::new(2000).unwrap_or(std::num::NonZeroUsize::MIN),
         ),
         content_probe_pending: None,
         loading: FxHashSet::default(),
@@ -167,7 +167,7 @@ pub(in crate::app) fn build_folder_size_state(
         next_request_id: 0,
         failed_until: std::collections::HashMap::new(),
         panel_stale_cache: LruCache::new(
-            NonZeroUsize::new(64).expect("folder_size panel stale cache size must be non-zero"),
+            NonZeroUsize::new(64).unwrap_or(std::num::NonZeroUsize::MIN),
         ),
         panel_deferred_revalidation: std::collections::HashMap::new(),
         batch_req_sender,
@@ -178,7 +178,7 @@ pub(in crate::app) fn build_folder_size_state(
         batch_progress: Default::default(),
         batch_request_epochs: Default::default(),
         batch_cache: LruCache::new(
-            NonZeroUsize::new(2000).expect("folder_size_batch cache size must be non-zero"),
+            NonZeroUsize::new(2000).unwrap_or(std::num::NonZeroUsize::MIN),
         ),
         pending_revalidation: std::collections::HashMap::new(),
         pending_revalidation_next_deadline: None,

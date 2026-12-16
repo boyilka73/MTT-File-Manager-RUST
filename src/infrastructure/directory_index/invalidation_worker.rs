@@ -53,7 +53,10 @@ impl DirectoryIndex {
             }
             *slot = Some(sender);
         }
-        let result = slot.as_ref().unwrap().send(batch);
+        let Some(sender) = slot.as_ref() else {
+            return false;
+        };
+        let result = sender.send(batch);
         if let Err(error) = result {
             *slot = None;
             drop(slot);

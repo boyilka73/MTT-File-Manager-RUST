@@ -299,13 +299,13 @@ impl GlobalSearchState {
             shell_refresh_request_id: None,
             focus_request: false,
             size_cache: LruCache::new(
-                NonZeroUsize::new(2000).expect("global_search size_cache size must be non-zero"),
+                NonZeroUsize::new(2000).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             tooltip_texture_cache: LruCache::new(
-                NonZeroUsize::new(50).expect("tooltip_texture_cache size must be non-zero"),
+                NonZeroUsize::new(50).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             metadata_cache: LruCache::new(
-                NonZeroUsize::new(500).expect("metadata_cache size must be non-zero"),
+                NonZeroUsize::new(500).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             category: GlobalSearchCategory::All,
             drive_filter: None,

@@ -63,7 +63,9 @@ pub(crate) fn delete(
             shell.DeleteItem(&item, &sink)?;
         }
         let result = shell.PerformOperations();
-        completed.flush(operation.deletion.as_ref().unwrap(), &removed);
+        if let Some(deletion) = operation.deletion.as_ref() {
+            completed.flush(deletion, &removed);
+        }
         let aborted = shell.GetAnyOperationsAborted();
         let confirmed = completed.confirmed_selected_paths(paths, batch::path_key);
         let unavailable_error = result
@@ -151,11 +153,9 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
             return Err(E_ABORT.into());
         }
         self.completed.begin(key, path.clone());
-        self.operation
-            .deletion
-            .as_ref()
-            .unwrap()
-            .set_current(path.as_deref());
+        if let Some(deletion) = self.operation.deletion.as_ref() {
+            deletion.set_current(path.as_deref());
+        }
         Ok(())
     }
     fn PostDeleteItem(
@@ -165,7 +165,9 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         hrdelete: HRESULT,
         psinewlycreated: Ref<IShellItem>,
     ) -> Result<()> {
-        let progress = self.operation.deletion.as_ref().unwrap();
+        let Some(progress) = self.operation.deletion.as_ref() else {
+            return Err(E_ABORT.into());
+        };
         let key = psiitem.as_ref().map(|item| item.as_raw() as usize);
         let path = item_path(psiitem);
         if is_unavailable(hrdelete) {

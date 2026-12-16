@@ -66,6 +66,13 @@ pub fn write_request(writer: &mut impl Write, request: &Request) -> io::Result<(
     writer.flush()
 }
 
+/// Little-endian слово без паники: короткий буфер дополняется нулями.
+fn le<const N: usize>(bytes: &[u8]) -> [u8; N] {
+    let mut word = [0u8; N];
+    let len = bytes.len().min(N);
+    word[..len].copy_from_slice(&bytes[..len]);
+    word
+}
 pub fn read_request(reader: &mut impl Read) -> io::Result<Option<Request>> {
     let mut header = [0; 28];
     // Clean EOF is only accepted at the boundary between requests.
@@ -76,16 +83,16 @@ pub fn read_request(reader: &mut impl Read) -> io::Result<Option<Request>> {
     if &header[..8] != MAGIC {
         return Err(invalid());
     }
-    let len = u32::from_le_bytes(header[24..28].try_into().unwrap()) as usize;
+    let len = u32::from_le_bytes(le(&header[24..28])) as usize;
     if len == 0 || len > MAX_PATH_BYTES {
         return Err(invalid());
     }
     let mut bytes = vec![0; len];
     reader.read_exact(&mut bytes)?;
     let request = Request {
-        id: u64::from_le_bytes(header[8..16].try_into().unwrap()),
-        max_side: u32::from_le_bytes(header[16..20].try_into().unwrap()),
-        budget_ms: u32::from_le_bytes(header[20..24].try_into().unwrap()),
+        id: u64::from_le_bytes(le(&header[8..16])),
+        max_side: u32::from_le_bytes(le(&header[16..20])),
+        budget_ms: u32::from_le_bytes(le(&header[20..24])),
         path: String::from_utf8(bytes).map_err(|_| invalid())?,
     };
     request.validate()?;
@@ -119,10 +126,10 @@ pub fn write_response(writer: &mut impl Write, id: u64, response: &Response) -> 
 pub fn read_response(reader: &mut impl Read, id: u64, max_side: u32) -> io::Result<Response> {
     let mut header = [0; 32];
     reader.read_exact(&mut header)?;
-    if &header[..8] != MAGIC || u64::from_le_bytes(header[8..16].try_into().unwrap()) != id {
+    if &header[..8] != MAGIC || u64::from_le_bytes(le(&header[8..16])) != id {
         return Err(invalid());
     }
-    let word = |offset| u32::from_le_bytes(header[offset..offset + 4].try_into().unwrap());
+    let word = |offset| u32::from_le_bytes(le(&header[offset..offset + 4]));
     let (status, width, height, len) = (word(16), word(20), word(24), word(28) as usize);
     if status != 0 {
         if width != 0 || height != 0 || len != 0 {

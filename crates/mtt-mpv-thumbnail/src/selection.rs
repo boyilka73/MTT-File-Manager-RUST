@@ -5,7 +5,9 @@ pub(crate) const MAX_CANDIDATES: usize = 3;
 
 pub(crate) fn seed(path: &Path) -> u64 {
     let hash = blake3::hash(path.as_os_str().as_encoded_bytes());
-    u64::from_le_bytes(hash.as_bytes()[..8].try_into().unwrap())
+    let mut word = [0u8; 8];
+    word.copy_from_slice(&hash.as_bytes()[..8]);
+    u64::from_le_bytes(word)
 }
 
 pub(crate) fn duration(value: Option<f64>) -> Option<f64> {

@@ -326,7 +326,7 @@ fn word(data: &[u8], index: usize) -> Result<u16, String> {
     let bytes = data
         .get(start..start + 2)
         .ok_or_else(|| "ATA IDENTIFY field is truncated".to_string())?;
-    Ok(u16::from_le_bytes(bytes.try_into().unwrap()))
+    Ok(u16::from_le_bytes(super::le(bytes)))
 }
 
 #[cfg(test)]

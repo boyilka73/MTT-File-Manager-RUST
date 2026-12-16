@@ -29,7 +29,7 @@ pub fn init_codec_cache() {
     let mut cache = CODEC_NAME_CACHE.lock();
     if cache.is_none() {
         *cache = Some(LruCache::new(
-            NonZeroUsize::new(128).expect("codec cache size must be non-zero"),
+            NonZeroUsize::new(128).unwrap_or(std::num::NonZeroUsize::MIN),
         ));
     }
 }

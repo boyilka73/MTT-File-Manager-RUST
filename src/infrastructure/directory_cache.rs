@@ -27,7 +27,7 @@ impl DirectoryCacheInner {
     fn new() -> Self {
         Self {
             entries: LruCache::new(
-                NonZeroUsize::new(CACHE_CAPACITY).expect("CACHE_CAPACITY must be non-zero"),
+                NonZeroUsize::new(CACHE_CAPACITY).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             ordered_keys: BTreeSet::new(),
             total_items: 0,

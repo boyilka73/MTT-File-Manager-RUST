@@ -123,21 +123,21 @@ fn read_u16(data: &[u8], offset: usize) -> Result<u16, String> {
     let bytes = data
         .get(offset..offset + 2)
         .ok_or_else(|| "NVMe field is truncated".to_string())?;
-    Ok(u16::from_le_bytes(bytes.try_into().unwrap()))
+    Ok(u16::from_le_bytes(super::le(bytes)))
 }
 
 fn read_u32(data: &[u8], offset: usize) -> Result<u32, String> {
     let bytes = data
         .get(offset..offset + 4)
         .ok_or_else(|| "NVMe field is truncated".to_string())?;
-    Ok(u32::from_le_bytes(bytes.try_into().unwrap()))
+    Ok(u32::from_le_bytes(super::le(bytes)))
 }
 
 fn read_u128(data: &[u8], offset: usize) -> Result<u128, String> {
     let bytes = data
         .get(offset..offset + 16)
         .ok_or_else(|| "NVMe counter is truncated".to_string())?;
-    Ok(u128::from_le_bytes(bytes.try_into().unwrap()))
+    Ok(u128::from_le_bytes(super::le(bytes)))
 }
 
 #[cfg(test)]

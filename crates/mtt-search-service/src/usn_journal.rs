@@ -245,9 +245,9 @@ pub fn query_usn_journal(volume: HANDLE) -> Result<UsnJournalInfo, String> {
     // Offset  0: UsnJournalID (u64)
     // Offset  8: FirstUsn (i64)
     // Offset 16: NextUsn (i64)
-    let journal_id = u64::from_le_bytes(buffer[0..8].try_into().unwrap());
-    let first_usn = i64::from_le_bytes(buffer[8..16].try_into().unwrap());
-    let next_usn = i64::from_le_bytes(buffer[16..24].try_into().unwrap());
+    let journal_id = u64::from_le_bytes(le(&buffer[0..8]));
+    let first_usn = i64::from_le_bytes(le(&buffer[8..16]));
+    let next_usn = i64::from_le_bytes(le(&buffer[16..24]));
 
     Ok(UsnJournalInfo {
         journal_id,
@@ -256,6 +256,13 @@ pub fn query_usn_journal(volume: HANDLE) -> Result<UsnJournalInfo, String> {
     })
 }
 
+/// Little-endian слово без паники: короткий буфер дополняется нулями.
+fn le<const N: usize>(bytes: &[u8]) -> [u8; N] {
+    let mut word = [0u8; N];
+    let len = bytes.len().min(N);
+    word[..len].copy_from_slice(&bytes[..len]);
+    word
+}
 /// Read USN Journal changes since last_usn.
 /// Returns the new last_usn after processing.
 pub fn read_usn_changes(
@@ -359,7 +366,7 @@ pub fn read_usn_buffer(
         return Ok(None);
     }
 
-    let new_last_usn = i64::from_le_bytes(buffer[0..8].try_into().unwrap());
+    let new_last_usn = i64::from_le_bytes(le(&buffer[0..8]));
     Ok(Some((buffer, bytes_returned, new_last_usn)))
 }
 
@@ -392,7 +399,7 @@ pub fn parse_usn_records(
         //  60: FileName (UTF-16, variable length)
 
         let record_length =
-            u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap()) as usize;
+            u32::from_le_bytes(le(&data[offset..offset + 4])) as usize;
 
         if record_length == 0 || offset + record_length > data.len() {
             break;
@@ -404,15 +411,15 @@ pub fn parse_usn_records(
             continue;
         }
 
-        let file_ref = u64::from_le_bytes(data[offset + 8..offset + 16].try_into().unwrap());
-        let parent_ref = u64::from_le_bytes(data[offset + 16..offset + 24].try_into().unwrap());
-        let reason = u32::from_le_bytes(data[offset + 40..offset + 44].try_into().unwrap());
+        let file_ref = u64::from_le_bytes(le(&data[offset + 8..offset + 16]));
+        let parent_ref = u64::from_le_bytes(le(&data[offset + 16..offset + 24]));
+        let reason = u32::from_le_bytes(le(&data[offset + 40..offset + 44]));
         let file_attributes =
-            u32::from_le_bytes(data[offset + 52..offset + 56].try_into().unwrap());
+            u32::from_le_bytes(le(&data[offset + 52..offset + 56]));
         let file_name_length =
-            u16::from_le_bytes(data[offset + 56..offset + 58].try_into().unwrap()) as usize;
+            u16::from_le_bytes(le(&data[offset + 56..offset + 58])) as usize;
         let file_name_offset =
-            u16::from_le_bytes(data[offset + 58..offset + 60].try_into().unwrap()) as usize;
+            u16::from_le_bytes(le(&data[offset + 58..offset + 60])) as usize;
 
         // Extract file name (UTF-16)
         let name_start = offset + file_name_offset;

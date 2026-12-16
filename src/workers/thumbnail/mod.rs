@@ -98,7 +98,7 @@ static FAILED_PATHS_CACHE: std::sync::OnceLock<Mutex<LruCache<PathBuf, ()>>> =
 
 fn get_failed_paths() -> &'static Mutex<LruCache<PathBuf, ()>> {
     FAILED_PATHS_CACHE
-        .get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(FAILED_PATHS_CAP).unwrap())))
+        .get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(FAILED_PATHS_CAP).unwrap_or(std::num::NonZeroUsize::MIN))))
 }
 
 #[derive(Clone, Copy)]
@@ -113,7 +113,7 @@ static FAILURE_BACKOFF_CACHE: std::sync::OnceLock<Mutex<LruCache<PathBuf, Failur
 fn get_failure_backoff() -> &'static Mutex<LruCache<PathBuf, FailureBackoffState>> {
     FAILURE_BACKOFF_CACHE.get_or_init(|| {
         Mutex::new(LruCache::new(
-            NonZeroUsize::new(FAILURE_BACKOFF_CAP).unwrap(),
+            NonZeroUsize::new(FAILURE_BACKOFF_CAP).unwrap_or(std::num::NonZeroUsize::MIN),
         ))
     })
 }
@@ -235,7 +235,7 @@ static UNSAFE_REGISTRY: std::sync::OnceLock<Mutex<LruCache<PathBuf, DeferredThum
 fn get_unsafe_registry() -> &'static Mutex<LruCache<PathBuf, DeferredThumbnailEntry>> {
     UNSAFE_REGISTRY.get_or_init(|| {
         Mutex::new(LruCache::new(
-            NonZeroUsize::new(UNSAFE_REGISTRY_CAP).unwrap(),
+            NonZeroUsize::new(UNSAFE_REGISTRY_CAP).unwrap_or(std::num::NonZeroUsize::MIN),
         ))
     })
 }

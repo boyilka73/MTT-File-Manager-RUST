@@ -62,7 +62,7 @@ pub(super) fn run(request: &GroupRequest) -> Option<ColumnGroups> {
         None
     };
     let mut folders =
-        LruCache::<PathBuf, Option<FolderGrouping>>::new(std::num::NonZeroUsize::new(32).unwrap());
+        LruCache::<PathBuf, Option<FolderGrouping>>::new(std::num::NonZeroUsize::new(32).unwrap_or(std::num::NonZeroUsize::MIN));
     let schema = match request.column {
         ColumnId::Property(id) => PropertyGrouping::new(id).ok(),
         _ => None,

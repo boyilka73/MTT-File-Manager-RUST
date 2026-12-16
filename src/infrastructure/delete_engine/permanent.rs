@@ -25,6 +25,16 @@ fn cancelled(operation: &CopyOperation) -> io::Result<()> {
     }
 }
 
+/// Прогресс удаления обязателен для этого пути; его отсутствие — ошибка, не паника.
+fn deletion(
+    operation: &CopyOperation,
+) -> io::Result<&crate::infrastructure::delete_engine::DeleteProgress> {
+    operation
+        .deletion
+        .as_ref()
+        .ok_or_else(|| io::Error::other("deletion progress missing"))
+}
+
 fn remove_entry(
     path: &Path,
     operation: &CopyOperation,
@@ -32,7 +42,7 @@ fn remove_entry(
     removed: &super::RemovalObserver,
 ) -> io::Result<()> {
     cancelled(operation)?;
-    let progress = operation.deletion.as_ref().expect("deletion operation");
+    let progress = deletion(operation)?;
     progress.set_current(Some(path));
     // OPEN_REPARSE_POINT inspects the entry itself, not its target.
     let pin = OpenOptions::new()
@@ -90,35 +100,36 @@ pub(crate) fn delete_with_observer(
     remove_entry(path, operation, &mut stack, removed)?;
     while !stack.is_empty() {
         cancelled(operation)?;
-        let next = stack.last_mut().unwrap().entries.next();
+        let Some(top) = stack.last_mut() else {
+            break;
+        };
+        let next = top.entries.next();
         match next {
             Some(Ok(entry)) => {
                 if let Err(error) = remove_entry(&entry.path(), operation, &mut stack, removed) {
                     if error.kind() == io::ErrorKind::Interrupted {
                         return Err(error);
                     }
-                    operation.deletion.as_ref().unwrap().failed();
+                    deletion(operation)?.failed();
                 }
             }
             Some(Err(_)) => {
-                operation.deletion.as_ref().unwrap().failed();
+                deletion(operation)?.failed();
             }
             None => {
-                let Directory { path, pin, .. } = stack.pop().unwrap();
+                let Some(Directory { path, pin, .. }) = stack.pop() else {
+                    break;
+                };
                 drop(pin);
                 cancelled(operation)?;
-                operation
-                    .deletion
-                    .as_ref()
-                    .unwrap()
-                    .set_current(Some(&path));
+                deletion(operation)?.set_current(Some(&path));
                 match fs::remove_dir(&path) {
                     Ok(()) => {
-                        operation.deletion.as_ref().unwrap().removed();
+                        deletion(operation)?.removed();
                         removed(&path);
                     }
                     Err(error) if stack.is_empty() => return Err(error),
-                    Err(_) => operation.deletion.as_ref().unwrap().failed(),
+                    Err(_) => deletion(operation)?.failed(),
                 }
             }
         }

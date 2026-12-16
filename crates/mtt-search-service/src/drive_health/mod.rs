@@ -22,6 +22,13 @@ const DATA_TYPE_IDENTIFY: u32 = 1;
 const NVME_DATA_TYPE_LOG_PAGE: u32 = 2;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(19);
 static QUERY_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Little-endian слово без паники: короткий буфер дополняется нулями.
+fn le<const N: usize>(bytes: &[u8]) -> [u8; N] {
+    let mut word = [0u8; N];
+    let len = bytes.len().min(N);
+    word[..len].copy_from_slice(&bytes[..len]);
+    word
+}
 static QUERY_BACKGROUND: AtomicBool = AtomicBool::new(false);
 
 fn query_is_background() -> bool {

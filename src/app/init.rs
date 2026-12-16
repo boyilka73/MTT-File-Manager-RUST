@@ -461,8 +461,8 @@ impl ImageViewerApp {
             navigation_state: initial_navigation_state,
             current_folder_modified_hint: None,
             current_folder_created_hint: None,
-            folder_modified_hints: lru::LruCache::new(std::num::NonZeroUsize::new(500).unwrap()),
-            folder_created_hints: lru::LruCache::new(std::num::NonZeroUsize::new(500).unwrap()),
+            folder_modified_hints: lru::LruCache::new(std::num::NonZeroUsize::new(500).unwrap_or(std::num::NonZeroUsize::MIN)),
+            folder_created_hints: lru::LruCache::new(std::num::NonZeroUsize::new(500).unwrap_or(std::num::NonZeroUsize::MIN)),
             folder_timestamps: Default::default(),
             loaded_path: String::new(), // Start empty - will be set when first folder loads
             thumbnail_queue,
@@ -499,7 +499,7 @@ impl ImageViewerApp {
             preference_writer: None,
             cover_worker_receiver: cover_res_rx,
             scanned_folders: LruCache::new(
-                NonZeroUsize::new(200).expect("scanned_folders cache size must be non-zero"),
+                NonZeroUsize::new(200).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             // audio_device, // Removed
             // Folder Preview Worker (Native Windows Shell)
@@ -723,10 +723,10 @@ impl ImageViewerApp {
             loading_icons: crate::ui::icon_loader::IconLoadTracker::default(),
             loading_extensions: rustc_hash::FxHashMap::default(),
             failed_extensions: LruCache::new(
-                NonZeroUsize::new(1024).expect("failed extension cache size must be non-zero"),
+                NonZeroUsize::new(1024).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             failed_icons: crate::ui::icon_loader::IconFailureTracker::new(
-                NonZeroUsize::new(1000).expect("failed_icons cache size must be non-zero"),
+                NonZeroUsize::new(1000).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
 
             // NOTIFICATION SYSTEM
@@ -791,8 +791,7 @@ impl ImageViewerApp {
             metadata_req_sender: meta_req_tx,
             metadata_res_receiver: meta_res_rx,
             metadata_cache: LruCache::new(
-                NonZeroUsize::new(theme::METADATA_CACHE_SIZE.max(1))
-                    .expect("METADATA_CACHE_SIZE.max(1) must be non-zero"),
+                NonZeroUsize::new(theme::METADATA_CACHE_SIZE.max(1)).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             metadata_loading: FxHashSet::default(),
             cloud_sync_status_refresh_sender,
@@ -802,7 +801,7 @@ impl ImageViewerApp {
             live_file_size_req_sender: live_size_req_tx,
             live_file_size_res_receiver: live_size_res_rx,
             live_file_size_cache: LruCache::new(
-                NonZeroUsize::new(2048).expect("live file size cache size must be non-zero"),
+                NonZeroUsize::new(2048).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             live_file_size_loading: Default::default(),
             file_hash_req_sender: file_hash_req_tx,
@@ -847,7 +846,7 @@ impl ImageViewerApp {
 
             // RECYCLE BIN CACHE
             deletion_date_cache: LruCache::new(
-                NonZeroUsize::new(200).expect("deletion_date cache size must be non-zero"),
+                NonZeroUsize::new(200).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
 
             // PERFORMANCE: Reusable buffers for grid rendering

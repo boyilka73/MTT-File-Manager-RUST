@@ -288,7 +288,7 @@ fn read_u32(buffer: &[u8], offset: usize) -> Result<u32, String> {
     let bytes = buffer
         .get(offset..offset + 4)
         .ok_or_else(|| "storage descriptor field is truncated".to_string())?;
-    Ok(u32::from_le_bytes(bytes.try_into().unwrap()))
+    Ok(u32::from_le_bytes(super::le(bytes)))
 }
 
 fn bus_type_name(bus_type: u32) -> &'static str {

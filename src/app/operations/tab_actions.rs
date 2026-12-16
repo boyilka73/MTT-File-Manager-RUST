@@ -154,13 +154,11 @@ impl ImageViewerApp {
                 self.dual_panel_close_tab(panel, index);
             }
             TabAction::TogglePin => {
-                self.tab_manager
-                    .active_mut()
-                    .dual_panel_tabs
-                    .as_mut()
-                    .unwrap()
-                    .panel_mut(panel)
-                    .toggle_pin(index);
+                let Some(dual) = self.tab_manager.active_mut().dual_panel_tabs.as_mut()
+                else {
+                    return;
+                };
+                dual.panel_mut(panel).toggle_pin(index);
                 self.save_preferences();
             }
             TabAction::Duplicate => {
@@ -176,23 +174,20 @@ impl ImageViewerApp {
                 let boundary = set.tabs.iter().take_while(|tab| tab.pinned).count();
                 let insert = (index + 1).max(boundary);
                 let previous_active = set.active_tab;
-                let new_index = self
-                    .tab_manager
-                    .active_mut()
-                    .dual_panel_tabs
-                    .as_mut()
-                    .unwrap()
-                    .add_tab(panel, snapshot)
-                    .unwrap();
+                let Some(dual) = self.tab_manager.active_mut().dual_panel_tabs.as_mut()
+                else {
+                    return;
+                };
+                let Some(new_index) = dual.add_tab(panel, snapshot) else {
+                    return;
+                };
                 // add_tab selects the new tab in storage; restore the previous
                 // index until select_tab can apply its live snapshot properly.
-                let set = self
-                    .tab_manager
-                    .active_mut()
-                    .dual_panel_tabs
-                    .as_mut()
-                    .unwrap()
-                    .panel_mut(panel);
+                let Some(dual) = self.tab_manager.active_mut().dual_panel_tabs.as_mut()
+                else {
+                    return;
+                };
+                let set = dual.panel_mut(panel);
                 set.active_tab = previous_active;
                 set.move_tab_to_gap(new_index, insert);
                 self.dual_panel_select_tab(panel, insert);

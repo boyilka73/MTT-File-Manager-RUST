@@ -15,8 +15,8 @@ pub(super) fn font_metrics_revision() -> u64 {
 }
 
 thread_local! {
-    static FONT_WIDTH_CACHE: RefCell<LruCache<u64, f32>> = RefCell::new(LruCache::new(NonZeroUsize::new(5000).unwrap()));
-    static TRUNCATION_CACHE: RefCell<LruCache<u64, String>> = RefCell::new(LruCache::new(NonZeroUsize::new(2000).unwrap()));
+    static FONT_WIDTH_CACHE: RefCell<LruCache<u64, f32>> = RefCell::new(LruCache::new(NonZeroUsize::new(5000).unwrap_or(std::num::NonZeroUsize::MIN)));
+    static TRUNCATION_CACHE: RefCell<LruCache<u64, String>> = RefCell::new(LruCache::new(NonZeroUsize::new(2000).unwrap_or(std::num::NonZeroUsize::MIN)));
 }
 
 pub(super) fn clear_truncation_cache() {

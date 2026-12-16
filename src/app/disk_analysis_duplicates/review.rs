@@ -213,7 +213,11 @@ impl DuplicateReview {
                 member: member.clone(),
                 path: PathBuf::from(model.path_of(entry.idx)),
             };
-            match self.worker.as_ref().unwrap().requests.try_send(request) {
+            let send_result = match self.worker.as_ref() {
+                Some(worker) => worker.requests.try_send(request),
+                None => break,
+            };
+            match send_result {
                 Ok(()) => entry.requested = true,
                 Err(TrySendError::Full(_)) => break,
                 Err(TrySendError::Disconnected(_)) => {

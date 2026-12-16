@@ -99,7 +99,12 @@ pub(crate) fn confirm_startup(app: &ImageViewerApp) -> bool {
     if app.native_hwnd.is_none() {
         return false;
     }
-    if let Some(mut stream) = startup.acknowledgement.lock().unwrap().take() {
+    if let Some(mut stream) = startup
+        .acknowledgement
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+    {
         if stream.write_all(b"READY").is_err() {
             return false;
         }
@@ -109,7 +114,7 @@ pub(crate) fn confirm_startup(app: &ImageViewerApp) -> bool {
     if let Some(remaining) = startup
         .remaining
         .lock()
-        .unwrap()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .take()
         .filter(|sessions| !sessions.is_empty())
     {

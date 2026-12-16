@@ -102,7 +102,7 @@ mod tests {
                 CategoryOrder::Typed(PropertyValue::from(PROPVARIANT::from(1_500_000_u64))),
             ),
         ]);
-        let folders = LruCache::new(std::num::NonZeroUsize::new(1).unwrap());
+        let folders = LruCache::new(std::num::NonZeroUsize::new(1).unwrap_or(std::num::NonZeroUsize::MIN));
         let ranks = order_categories(categories, &folders);
         assert!(ranks[&smaller] < ranks[&larger]);
     }
@@ -119,7 +119,7 @@ mod tests {
         ]);
         let ranks = order_categories(
             categories,
-            &LruCache::new(std::num::NonZeroUsize::new(1).unwrap()),
+            &LruCache::new(std::num::NonZeroUsize::new(1).unwrap_or(std::num::NonZeroUsize::MIN)),
         );
         assert_eq!([ranks[&first], ranks[&middle], ranks[&last]], [0, 1, 2]);
     }

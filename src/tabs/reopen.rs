@@ -15,7 +15,9 @@ impl TabManager {
         if !self.can_reopen_closed_tab() {
             return false;
         }
-        let mut tab = self.closed_tabs.pop().unwrap();
+        let Some(mut tab) = self.closed_tabs.pop() else {
+            return false;
+        };
         tab.id = self.next_id;
         tab.pinned = false;
         // Pending rebuilds refer to the discarded listing, not the fresh load.

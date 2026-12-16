@@ -61,8 +61,7 @@ impl CacheState {
             directory_cache: Arc::new(DirectoryCache::new()),
             directory_index: None,
             metadata_cache: LruCache::new(
-                std::num::NonZeroUsize::new(100)
-                    .expect("cache_state metadata cache size must be non-zero"),
+                std::num::NonZeroUsize::new(100).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             metadata_loading: FxHashSet::default(),
             last_metadata_refresh: Instant::now(),

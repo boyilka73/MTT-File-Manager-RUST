@@ -129,8 +129,8 @@ impl ColumnSorting {
         Self {
             sender: started.then_some(sender),
             receiver,
-            jobs: LruCache::new(NonZeroUsize::new(4).unwrap()),
-            fingerprints: LruCache::new(NonZeroUsize::new(4).unwrap()),
+            jobs: LruCache::new(NonZeroUsize::new(4).unwrap_or(std::num::NonZeroUsize::MIN)),
+            fingerprints: LruCache::new(NonZeroUsize::new(4).unwrap_or(std::num::NonZeroUsize::MIN)),
             current: [None, None],
         }
     }

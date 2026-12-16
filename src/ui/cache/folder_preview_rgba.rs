@@ -105,7 +105,7 @@ mod tests {
         let mut cache = CacheManager::new();
         cache
             .folder_preview_rgba_cache
-            .resize(std::num::NonZeroUsize::new(1).unwrap());
+            .resize(std::num::NonZeroUsize::new(1).unwrap_or(std::num::NonZeroUsize::MIN));
         let first = PathBuf::from("folder-a");
         let second = PathBuf::from("folder-b");
         cache.put_folder_preview_rgba(first.clone(), preview(dir.path(), 64));

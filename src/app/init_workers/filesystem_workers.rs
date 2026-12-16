@@ -820,7 +820,9 @@ pub(in crate::app) fn spawn_folder_size_batch_worker(
                             {
                                 return;
                             }
-                            let mut last = last_progress.lock().unwrap();
+                            let mut last = last_progress
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
                             let now = Instant::now();
                             if last.is_some_and(|sent| now.duration_since(sent) < Duration::from_millis(100)) {
                                 return;

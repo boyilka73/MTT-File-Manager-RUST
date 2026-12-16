@@ -295,22 +295,19 @@ impl IconLoader {
         let (tx, rx) = mpsc::sync_channel(ICON_RESULT_CHANNEL_CAPACITY);
         Self {
             icon_cache: LruCache::new(
-                NonZeroUsize::new(512).expect("icon cache size must be non-zero"),
+                NonZeroUsize::new(512).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             folder_icon_texture: None,
             computer_icon_texture: None,
             recycle_bin_icon_texture: None,
             drive_icon_cache: LruCache::new(
-                NonZeroUsize::new(DRIVE_ICON_CACHE_CAPACITY)
-                    .expect("drive icon cache size must be non-zero"),
+                NonZeroUsize::new(DRIVE_ICON_CACHE_CAPACITY).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             failed_drive_icons: LruCache::new(
-                NonZeroUsize::new(FAILED_DRIVE_ICON_CAPACITY)
-                    .expect("failed drive icon cache size must be non-zero"),
+                NonZeroUsize::new(FAILED_DRIVE_ICON_CAPACITY).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             extension_cache: LruCache::new(
-                NonZeroUsize::new(EXTENSION_ICON_CACHE_CAPACITY)
-                    .expect("extension icon cache size must be non-zero"),
+                NonZeroUsize::new(EXTENSION_ICON_CACHE_CAPACITY).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             loading_drive_icons: HashSet::new(),
             stale_drive_icons: HashSet::new(),
@@ -558,7 +555,7 @@ mod request_tracker_tests {
     #[test]
     fn failure_tracker_separates_sizes_for_the_same_path() {
         let path = Path::new(r"C:\tools\app.exe");
-        let mut tracker = IconFailureTracker::new(NonZeroUsize::new(2).unwrap());
+        let mut tracker = IconFailureTracker::new(NonZeroUsize::new(2).unwrap_or(std::num::NonZeroUsize::MIN));
 
         tracker.insert(path.to_path_buf(), IconSize::Large);
 

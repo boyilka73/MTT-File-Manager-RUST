@@ -82,7 +82,10 @@ impl Worker {
         let (wake, receive) = mpsc::sync_channel(1);
         crate::spawn_named("global-search-everything", move || {
             while receive.recv().is_ok() {
-                let request = slot.lock().unwrap().take();
+                let request = slot
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .take();
                 if let Some(request) = request.filter(|request| {
                     !request.cancellation.is_cancelled() && !request.abandoned.is_cancelled()
                 }) {
@@ -97,7 +100,10 @@ impl Worker {
     fn queue(&self, request: Request) -> Result<(), Unavailable> {
         // Only the latest request matters; a signal already pending wakes the
         // worker for the replacement just as it would for the old request.
-        *self.pending.lock().unwrap() = Some(request);
+        *self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(request);
         match self.wake.try_send(()) {
             Ok(()) | Err(TrySendError::Full(())) => Ok(()),
             Err(TrySendError::Disconnected(())) => Err(Unavailable::Unresponsive),

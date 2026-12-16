@@ -61,7 +61,7 @@ impl StatusCache {
         Q: FnMut(&Path) -> Option<SyncStatus>,
     {
         let state = Arc::new(Mutex::new(State {
-            entries: LruCache::new(NonZeroUsize::new(16384).unwrap()),
+            entries: LruCache::new(NonZeroUsize::new(16384).unwrap_or(std::num::NonZeroUsize::MIN)),
             pending: HashSet::new(),
             busy_since: None,
             stall_reported: false,

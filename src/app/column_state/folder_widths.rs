@@ -50,7 +50,7 @@ impl Default for FolderWidths {
         Self {
             db: None,
             worker: None,
-            entries: LruCache::new(std::num::NonZeroUsize::new(128).unwrap()),
+            entries: LruCache::new(std::num::NonZeroUsize::new(128).unwrap_or(std::num::NonZeroUsize::MIN)),
             dirty: HashMap::new(),
             in_flight: None,
             revision: 0,

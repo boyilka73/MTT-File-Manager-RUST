@@ -78,8 +78,15 @@ impl FileLoadGate {
         self.generation.fetch_add(1, Ordering::AcqRel) + 1
     }
 
+    /// Отравленный мьютекс не повод падать: поля состояния остаются валидными.
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, FileLoadGateState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     pub fn begin_load(&self, expected_path: String) -> u64 {
-        let mut state = self.state.lock().expect("file load gate lock");
+        let mut state = self.lock_state();
         self.command_pending.store(true, Ordering::Release);
         let generation = self.next_generation();
         let pending = PendingFileLoad {
@@ -96,7 +103,7 @@ impl FileLoadGate {
     }
 
     pub fn finish_load_command(&self, generation: u64, succeeded: bool) {
-        let mut state = self.state.lock().expect("file load gate lock");
+        let mut state = self.lock_state();
         if self.generation() != generation {
             return;
         }
@@ -119,15 +126,11 @@ impl FileLoadGate {
     }
 
     pub fn take_start_file_registration(&self) -> Option<PendingFileLoad> {
-        self.state
-            .lock()
-            .expect("file load gate lock")
-            .registrations
-            .pop_front()
+        self.lock_state().registrations.pop_front()
     }
 
     pub fn note_file_loaded(&self, generation: u64) -> bool {
-        let mut state = self.state.lock().expect("file load gate lock");
+        let mut state = self.lock_state();
         if self.generation() != generation || self.loading_generation() != generation {
             return false;
         }
@@ -148,7 +151,7 @@ impl FileLoadGate {
     }
 
     pub fn cancel_load(&self, generation: u64) -> bool {
-        let mut state = self.state.lock().expect("file load gate lock");
+        let mut state = self.lock_state();
         if self.generation() != generation || self.loading_generation() != generation {
             return false;
         }
@@ -165,7 +168,7 @@ impl FileLoadGate {
     }
 
     pub fn cancel_waiting_transition(&self) {
-        let mut state = self.state.lock().expect("file load gate lock");
+        let mut state = self.lock_state();
         state.pending = None;
         state.loaded_generation = None;
         self.loading_generation.store(0, Ordering::Release);
@@ -174,15 +177,11 @@ impl FileLoadGate {
     }
 
     pub fn pending_load(&self) -> Option<PendingFileLoad> {
-        self.state
-            .lock()
-            .expect("file load gate lock")
-            .pending
-            .clone()
+        self.lock_state().pending.clone()
     }
 
     pub fn shutdown(&self) {
-        let mut state = self.state.lock().expect("file load gate lock");
+        let mut state = self.lock_state();
         self.command_pending.store(true, Ordering::Release);
         self.parked.store(true, Ordering::Release);
         self.next_generation();

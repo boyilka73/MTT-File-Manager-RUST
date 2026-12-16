@@ -182,7 +182,7 @@ fn nz_cache_size(size: usize, cache_name: &str) -> NonZeroUsize {
     if size == 0 {
         log::warn!("{} configured with 0 entries; clamping to 1", cache_name);
     }
-    NonZeroUsize::new(size.max(1)).expect("size.max(1) is always non-zero")
+    NonZeroUsize::new(size.max(1)).unwrap_or(std::num::NonZeroUsize::MIN)
 }
 
 /// Texture cache configuration
