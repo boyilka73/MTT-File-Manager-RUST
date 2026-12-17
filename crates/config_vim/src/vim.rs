@@ -325,7 +325,7 @@ pub enum ExCommand {
 
 impl ExCommand {
     pub fn parse(line: &str) -> Self {
-        let mut parts = line.trim().split_whitespace();
+        let mut parts = line.split_whitespace();
         let head = parts.next().unwrap_or_default();
         match head {
             "q" | "quit" => ExCommand::Quit,

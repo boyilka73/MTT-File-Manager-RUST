@@ -400,7 +400,7 @@ pub fn wrap_core_module(
     encoder.validate(true);
     for (name, bytes) in adapters {
         encoder
-            .adapter(name, *bytes)
+            .adapter(name, bytes)
             .map_err(|err| PluginError::Compile {
                 id: plugin_id.to_owned(),
                 message: err.to_string(),

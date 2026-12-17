@@ -185,7 +185,7 @@ fn render_elements(ui: &mut egui::Ui, app: &mut ImageViewerApp) {
         let style = pending
             .as_ref()
             .filter(|(pending_element, _)| *pending_element == element)
-            .map(|(_, style)| style.clone())
+            .map(|(_, style)| *style)
             .unwrap_or_else(|| app.workspace.theme.active().style(element));
         if let Some(updated) = element_row(ui, element, style) {
             pending = Some((element, updated));

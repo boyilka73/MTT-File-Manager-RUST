@@ -58,9 +58,9 @@ pub struct RuleAttributes {
 impl RuleAttributes {
     /// Проверяет атрибуты строки; `None` в правиле означает «любой».
     pub fn matches(&self, hidden: bool, system: bool, is_dir: bool) -> bool {
-        self.hidden.map_or(true, |want| want == hidden)
-            && self.system.map_or(true, |want| want == system)
-            && self.is_dir.map_or(true, |want| want == is_dir)
+        self.hidden.is_none_or(|want| want == hidden)
+            && self.system.is_none_or(|want| want == system)
+            && self.is_dir.is_none_or(|want| want == is_dir)
     }
 
     pub fn is_empty(&self) -> bool {

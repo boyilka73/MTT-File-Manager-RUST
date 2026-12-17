@@ -41,12 +41,14 @@ pub fn render_color_filter_settings(ui: &mut egui::Ui, app: &mut ImageViewerApp)
                 app.workspace.color_rule_selection = index;
             }
             if response.add && rules.len() < MAX_RULES {
-                let mut rule = ColorRule::default();
-                rule.name = format!(
-                    "{} {}",
-                    t!("settings.color_filters_untitled"),
-                    rules.len() + 1
-                );
+                let rule = ColorRule {
+                    name: format!(
+                        "{} {}",
+                        t!("settings.color_filters_untitled"),
+                        rules.len() + 1
+                    ),
+                    ..Default::default()
+                };
                 rules.push(rule);
                 app.workspace.color_rule_selection = rules.len() - 1;
                 changed = true;

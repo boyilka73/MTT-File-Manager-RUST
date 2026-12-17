@@ -69,10 +69,7 @@ pub(crate) fn redact_paths(msg: &str) -> String {
         }
         // Drive letter form: `C:` or `C:\foo` or `C:/foo`.
         let bytes = stripped.as_bytes();
-        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-            return true;
-        }
-        false
+        bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
     }
 
     msg.split_whitespace()

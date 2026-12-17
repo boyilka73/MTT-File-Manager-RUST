@@ -196,7 +196,7 @@ impl ConfigStore {
         let mut root = Map::new();
         schema.fill_defaults("", &mut root);
         schema.check_object("", &root)?;
-        self.from_value(Value::Object(root), ConfigFormat::Cue)
+        self.parse_value(Value::Object(root), ConfigFormat::Cue)
     }
 
     fn parse_yaml(&self, source: &str) -> Result<AppConfig, ConfigError> {
@@ -204,7 +204,7 @@ impl ConfigStore {
             format: ConfigFormat::Yaml,
             message: error.to_string(),
         })?;
-        self.from_value(value, ConfigFormat::Yaml)
+        self.parse_value(value, ConfigFormat::Yaml)
     }
 
     fn parse_toml(&self, source: &str) -> Result<AppConfig, ConfigError> {
@@ -216,11 +216,11 @@ impl ConfigStore {
             format: ConfigFormat::Toml,
             message: error.to_string(),
         })?;
-        self.from_value(value, ConfigFormat::Toml)
+        self.parse_value(value, ConfigFormat::Toml)
     }
 
     /// Shared tail of every loader: defaults -> invariants -> typed struct.
-    fn from_value(&self, value: Value, format: ConfigFormat) -> Result<AppConfig, ConfigError> {
+    fn parse_value(&self, value: Value, format: ConfigFormat) -> Result<AppConfig, ConfigError> {
         let Value::Object(mut root) = value else {
             return Err(ConfigError::Parse {
                 format,

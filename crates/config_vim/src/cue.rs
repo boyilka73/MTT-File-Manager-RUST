@@ -371,7 +371,7 @@ impl<'a> Parser<'a> {
             Some(b'"') => self.read_string().map(Value::String),
             Some(b'\'') => self.read_string().map(Value::String),
             Some(b'-') | Some(b'0'..=b'9') => {
-                let (number, is_integer) = self.read_number().map(|(value, integer)| (value, integer))?;
+                let (number, is_integer) = self.read_number()?;
                 Ok(if is_integer {
                     Value::from(number as i64)
                 } else {
@@ -483,22 +483,18 @@ impl<'a> Parser<'a> {
     }
 
     fn skip_inline_trivia(&mut self) {
-        loop {
-            while matches!(self.peek(), Some(b' ') | Some(b'\t') | Some(b'\r')) {
+        while matches!(self.peek(), Some(b' ') | Some(b'\t') | Some(b'\r')) {
+            self.pos += 1;
+        }
+        // A `//` comment runs to the end of the line, so it also ends the
+        // current value expression.
+        if self.peek() == Some(b'/') && self.bytes.get(self.pos + 1) == Some(&b'/') {
+            while let Some(byte) = self.peek() {
+                if byte == b'\n' {
+                    break;
+                }
                 self.pos += 1;
             }
-            // A `//` comment runs to the end of the line, so it also ends the
-            // current value expression.
-            if self.peek() == Some(b'/') && self.bytes.get(self.pos + 1) == Some(&b'/') {
-                while let Some(byte) = self.peek() {
-                    if byte == b'\n' {
-                        break;
-                    }
-                    self.pos += 1;
-                }
-                return;
-            }
-            return;
         }
     }
 

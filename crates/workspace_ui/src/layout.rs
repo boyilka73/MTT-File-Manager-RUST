@@ -809,7 +809,7 @@ impl SyncNavigation {
 }
 
 /// Снимок сессии: `%APPDATA%\MTTFileManager\session.toml`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionState {
     pub active_pane: u32,
@@ -818,17 +818,6 @@ pub struct SessionState {
     /// Последние папки панелей, чтобы восстановить навигацию (ключ — id панели строкой).
     pub pane_paths: BTreeMap<String, String>,
     pub sync: SyncNavigation,
-}
-
-impl Default for SessionState {
-    fn default() -> Self {
-        Self {
-            active_pane: 0,
-            workspace_name: None,
-            pane_paths: BTreeMap::new(),
-            sync: SyncNavigation::default(),
-        }
-    }
 }
 
 impl SessionState {
@@ -1053,7 +1042,7 @@ pub fn sanitize_name(name: &str) -> String {
     // Хвостовые пробелы и точки запрещены Windows; хвостовые `_` тоже срезаем.
     let trimmed = out
         .trim()
-        .trim_end_matches(|c: char| c == '.' || c == '_' || c == ' ')
+        .trim_end_matches(['.', '_', ' '])
         .trim();
     if trimmed.is_empty() {
         "workspace".to_string()
@@ -1275,9 +1264,11 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let store = WorkspaceStore::new(dir.path());
         assert!(store.load_session().expect("missing session").is_none());
-        let mut session = SessionState::default();
-        session.active_pane = 3;
-        session.workspace_name = Some("quadro".to_string());
+        let mut session = SessionState {
+            active_pane: 3,
+            workspace_name: Some("quadro".to_string()),
+            ..Default::default()
+        };
         session.set_pane_path(0, "C:\\");
         session.sync.join(0, 2);
         store.save_session(&session).expect("saving the session");
