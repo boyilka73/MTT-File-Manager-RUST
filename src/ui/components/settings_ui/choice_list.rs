@@ -107,7 +107,7 @@ pub fn choice_list_with_details(
                         if dark_mode {
                             theme::palette::border(ui.ctx(), Color32::from_gray(70))
                         } else {
-                            Color32::from_gray(215)
+                            crate::ui::theme::palette::border(ui.ctx(), Color32::from_gray(215))
                         },
                     ),
                     StrokeKind::Inside,

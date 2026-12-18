@@ -110,7 +110,7 @@ pub fn render_drag_move_confirmation_modal(app: &mut ImageViewerApp, ctx: &egui:
             let bg_color = if dark_mode {
                 theme::palette::surface(ui.ctx(), Color32::from_rgb(50, 50, 50))
             } else {
-                Color32::from_rgb(250, 250, 250)
+                crate::ui::theme::palette::border(ui.ctx(), Color32::from_rgb(250, 250, 250))
             };
 
             egui::Frame::new()
@@ -127,7 +127,7 @@ pub fn render_drag_move_confirmation_modal(app: &mut ImageViewerApp, ctx: &egui:
                     if dark_mode {
                         theme::palette::border(ui.ctx(), Color32::from_gray(70))
                     } else {
-                        Color32::from_gray(220)
+                        crate::ui::theme::palette::border(ui.ctx(), Color32::from_gray(220))
                     },
                 ))
                 .shadow(egui::epaint::Shadow {

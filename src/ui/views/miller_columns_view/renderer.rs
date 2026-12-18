@@ -44,7 +44,7 @@ pub fn render_miller_column(
     let sep_color = if dark {
         theme::palette::border(ui.ctx(), Color32::from_gray(60))
     } else {
-        Color32::from_gray(210)
+        crate::ui::theme::palette::border(ui.ctx(), Color32::from_gray(210))
     };
     ui.painter().vline(
         rect.right(),
@@ -58,7 +58,7 @@ pub fn render_miller_column(
                 egui::Align2::CENTER_CENTER,
                 "…",
                 FontId::proportional(13.0),
-                Color32::from_gray(120),
+                crate::ui::theme::palette::border(ui.ctx(), Color32::from_gray(120)),
             );
         }
         return MillerColumnOutput {

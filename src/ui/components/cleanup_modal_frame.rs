@@ -25,9 +25,9 @@ pub(crate) fn modal_frame<R>(
             let bg_color = theme::palette::surface(
                 ui.ctx(),
                 if dark_mode {
-                    Color32::from_rgb(50, 50, 50)
+                    crate::ui::theme::secondary_text_color(ui.ctx())
                 } else {
-                    Color32::from_rgb(250, 250, 250)
+                    crate::ui::theme::secondary_text_color(ui.ctx())
                 },
             );
             let border_color = theme::palette::border(
