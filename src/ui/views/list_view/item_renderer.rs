@@ -1,7 +1,7 @@
 //! Row interactions; cell geometry and painting live in separate modules.
 use super::{cell_content, ColumnWidths, ListViewContext, ListViewOperations};
 use crate::domain::file_entry::FileEntry;
-use eframe::egui::{self, Color32, Rect, Sense, Ui};
+use eframe::egui::{self, Rect, Sense, Ui};
 
 pub(crate) fn prepare_list_item_resources(
     ui: &Ui,

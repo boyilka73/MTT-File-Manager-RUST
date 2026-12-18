@@ -1,7 +1,7 @@
 use super::{GridViewContext, PendingOperations, TOOLTIP_DELAY_SECS};
 use crate::domain::file_entry::FileEntry;
 use crate::ui::components::item_slot::SlotVisual;
-use eframe::egui::{self, Color32, Rect, Sense, Ui};
+use eframe::egui::{self, Rect, Sense, Ui};
 
 #[derive(Clone, Copy)]
 struct TooltipLiveFileStat {

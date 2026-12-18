@@ -1,7 +1,7 @@
 //! Dropping dragged file-view items onto Quick Access folders, in the
 //! vertical sidebar section and in the horizontal bar.
 
-use eframe::egui::{self, Color32, Pos2, Rect};
+use eframe::egui::{self, Pos2, Rect};
 
 /// Band at a row's top and bottom edges where a dragged folder is pinned to
 /// Quick Access instead of being dropped into the row's folder.
