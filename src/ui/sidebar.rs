@@ -626,7 +626,7 @@ pub fn render_sidebar_drives(
                     let arrow_color = if arrow_hovered {
                         ui.visuals().text_color()
                     } else {
-                        Color32::from_gray(140)
+                        crate::ui::theme::secondary_text_color(ui.ctx())
                     };
                     let center = Pos2::new(cursor_x + 8.0, rect.center().y);
                     if is_tree_loading {
@@ -737,7 +737,7 @@ pub fn render_sidebar_drives(
                         let eject_color = if eject_response.hovered() {
                             crate::ui::theme::settings_colors(ui.ctx()).error
                         } else {
-                            Color32::from_gray(140)
+                            crate::ui::theme::secondary_text_color(ui.ctx())
                         };
 
                         if !crate::ui::icon_pack::paint_glyph(

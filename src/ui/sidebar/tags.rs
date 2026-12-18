@@ -111,13 +111,13 @@ pub fn render_tags_section(
             egui::Align2::LEFT_CENTER,
             t!("tags.section"),
             egui::FontId::proportional(10.0),
-            Color32::from_gray(120),
+            crate::ui::theme::secondary_text_color(ui.ctx()),
         );
 
         let toggle_color = if toggle_response.hovered() {
             ui.visuals().text_color()
         } else {
-            Color32::from_gray(140)
+            crate::ui::theme::secondary_text_color(ui.ctx())
         };
         crate::ui::disclosure::paint(
             ui.painter(),
@@ -272,7 +272,7 @@ fn render_tag_level(
                 {
                     ui.visuals().text_color()
                 } else {
-                    Color32::from_gray(140)
+                    crate::ui::theme::secondary_text_color(ui.ctx())
                 };
                 crate::ui::disclosure::paint(
                     ui.painter(),
@@ -304,7 +304,7 @@ fn render_tag_level(
                     egui::Align2::RIGHT_CENTER,
                     count.to_string(),
                     egui::FontId::proportional(10.0),
-                    Color32::from_gray(130),
+                    crate::ui::theme::secondary_text_color(ui.ctx()),
                 );
             }
 

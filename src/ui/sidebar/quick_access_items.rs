@@ -155,7 +155,7 @@ pub(super) fn render(
                     let pin_color = if pin_hovered {
                         crate::ui::theme::settings_colors(ui.ctx()).error
                     } else {
-                        Color32::from_gray(140)
+                        crate::ui::theme::secondary_text_color(ui.ctx())
                     };
                     if !crate::ui::icon_pack::paint_glyph(
                         ui.painter(),
