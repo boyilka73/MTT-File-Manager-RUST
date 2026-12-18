@@ -22,7 +22,7 @@ pub(super) fn render(app: &mut ImageViewerApp, ui: &mut egui::Ui) {
             ui.label(
                 egui::RichText::new(error.path.display().to_string())
                     .size(11.0)
-                    .color(egui::Color32::from_gray(130)),
+                    .color(crate::ui::theme::secondary_text_color(ui.ctx())),
             );
             if error.kind == FolderLoadErrorKind::AccessDenied {
                 ui.add_space(12.0);

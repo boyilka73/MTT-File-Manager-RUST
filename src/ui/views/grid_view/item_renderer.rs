@@ -289,7 +289,7 @@ pub(super) fn render_section_header(ui: &mut Ui, title: &str) {
     ui.label(
         egui::RichText::new(title)
             .size(13.0)
-            .color(Color32::from_gray(120))
+            .color(crate::ui::theme::secondary_text_color(ui.ctx()))
             .strong(),
     );
     ui.add_space(4.0);

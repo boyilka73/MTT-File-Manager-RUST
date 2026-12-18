@@ -1307,7 +1307,7 @@ fn render_single_panel_content(app: &mut ImageViewerApp, ui: &mut egui::Ui) {
                 ui.label(
                     egui::RichText::new(rust_i18n::t!("panels.updating").to_string())
                         .size(11.0)
-                        .color(egui::Color32::from_gray(130)),
+                        .color(crate::ui::theme::secondary_text_color(ui.ctx())),
                 );
             });
         }

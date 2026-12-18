@@ -214,7 +214,7 @@ pub fn render_toolbar(
             let text_available_w = search_ui.available_width() - clear_reserve - RIGHT_PADDING;
 
             let hint = egui::RichText::new(t!("toolbar.search_placeholder"))
-                .color(egui::Color32::from_gray(120));
+                .color(crate::ui::theme::secondary_text_color(ui.ctx()));
             let mut text_resp = search_ui.add_sized(
                 egui::vec2(text_available_w, input_height - 2.0),
                 egui::TextEdit::singleline(search_query)

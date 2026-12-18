@@ -184,7 +184,7 @@ pub(super) fn render_drive_slot<O: ItemSlotOperations>(
                     .to_string(),
                 )
                 .size(9.0)
-                .color(egui::Color32::from_gray(100)),
+                .color(crate::ui::theme::secondary_text_color(ui.ctx())),
             )
             .truncate(),
         );
