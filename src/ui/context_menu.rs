@@ -341,12 +341,8 @@ fn render_header_bar(
             [60, 60, 60, 255]
         };
         let disabled_color = [128, 128, 128, 180];
-        let text_color = if ui.visuals().dark_mode {
-            egui::Color32::from_gray(220)
-        } else {
-            egui::Color32::from_gray(60)
-        };
-        let disabled_text_color = egui::Color32::from_gray(128);
+        let text_color = ui.visuals().text_color();
+        let disabled_text_color = ui.visuals().weak_text_color();
 
         for item in items {
             let btn_size = egui::vec2(
@@ -483,11 +479,14 @@ fn render_single_item(
         // Custom styled separator with horizontal padding
         let sep_rect = ui.available_rect_before_wrap();
         let y = sep_rect.min.y + 4.0;
-        let sep_color = if ui.visuals().dark_mode {
-            egui::Color32::from_gray(66)
-        } else {
-            egui::Color32::from_gray(228)
-        };
+        let sep_color = crate::ui::theme::palette::border(
+            ui.ctx(),
+            if ui.visuals().dark_mode {
+                egui::Color32::from_gray(66)
+            } else {
+                egui::Color32::from_gray(228)
+            },
+        );
         ui.painter().hline(
             sep_rect.min.x + 10.0..=sep_rect.max.x - 10.0,
             y,
@@ -514,12 +513,8 @@ fn render_single_item(
 
     // Text color — loading placeholder uses a dimmed style
     let text_color = if item.is_loading_placeholder || is_blocked_waiting_for_submenu {
-        // Dimmed "Loading…" style
-        if ui.visuals().dark_mode {
-            egui::Color32::from_gray(100)
-        } else {
-            egui::Color32::from_gray(160)
-        }
+        // Dimmed "Loading…" style follows the theme's weak text.
+        ui.visuals().weak_text_color()
     } else if item.is_enabled {
         ui.visuals().text_color()
     } else {
@@ -531,7 +526,7 @@ fn render_single_item(
         let hover_color = if ui.visuals().dark_mode {
             egui::Color32::from_white_alpha(14)
         } else {
-            egui::Color32::from_rgb(230, 243, 255)
+            crate::ui::theme::palette::hover(ui.ctx(), egui::Color32::from_rgb(230, 243, 255))
         };
         let hover_rect = rect.shrink2(egui::vec2(HOVER_H_MARGIN, 0.0));
         ui.painter().rect_filled(hover_rect, 6.0, hover_color);
