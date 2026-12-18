@@ -138,9 +138,9 @@ pub fn choice_list_with_details(
                     Stroke::new(
                         1.5,
                         if dark_mode {
-                            Color32::from_gray(140)
+                            crate::ui::theme::palette::border(ui.ctx(), Color32::from_gray(140))
                         } else {
-                            Color32::from_gray(120)
+                            crate::ui::theme::palette::border(ui.ctx(), Color32::from_gray(120))
                         },
                     ),
                 );
