@@ -57,13 +57,13 @@ pub fn render_cloud_roots(
             egui::Align2::LEFT_CENTER,
             t!("sidebar.cloud_drives"),
             egui::FontId::proportional(10.0),
-            Color32::from_gray(120),
+            crate::ui::theme::secondary_text_color(ui.ctx()),
         );
 
         let toggle_color = if toggle_response.hovered() {
             ui.visuals().text_color()
         } else {
-            Color32::from_gray(140)
+            crate::ui::theme::secondary_text_color(ui.ctx())
         };
         crate::ui::disclosure::paint(
             ui.painter(),
@@ -152,7 +152,7 @@ pub fn render_cloud_roots(
             let arrow_color = if arrow_hovered {
                 ui.visuals().text_color()
             } else {
-                Color32::from_gray(140)
+                crate::ui::theme::secondary_text_color(ui.ctx())
             };
             let center = Pos2::new(cursor_x + 8.0, rect.center().y);
             if is_tree_loading {

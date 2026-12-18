@@ -43,7 +43,7 @@ pub(super) fn render_network_locations(
             egui::Align2::LEFT_CENTER,
             t!("sidebar.network_locations"),
             egui::FontId::proportional(10.0),
-            Color32::from_gray(120),
+            crate::ui::theme::secondary_text_color(ui.ctx()),
         );
         crate::ui::disclosure::paint(
             ui.painter(),
@@ -53,7 +53,7 @@ pub(super) fn render_network_locations(
             if toggle_response.hovered() {
                 ui.visuals().text_color()
             } else {
-                Color32::from_gray(140)
+                crate::ui::theme::secondary_text_color(ui.ctx())
             },
         );
     }
@@ -104,7 +104,7 @@ pub(super) fn render_network_locations(
                 arrow_zone.center(),
                 expanded,
                 crate::ui::disclosure::SIDEBAR_SIZE,
-                Color32::from_gray(140),
+                crate::ui::theme::secondary_text_color(ui.ctx()),
             );
             let icon = ctx
                 .icon_loader
