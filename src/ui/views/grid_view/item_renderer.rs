@@ -171,7 +171,7 @@ pub(super) fn render_grid_item(
 
     if pointer_over_drop_candidate || is_active_drop_target {
         let stroke_color = if is_active_drop_target {
-            Color32::from_rgb(24, 122, 255)
+            crate::ui::theme::accent_color(ui.ctx())
         } else {
             accent_color.gamma_multiply(0.75)
         };

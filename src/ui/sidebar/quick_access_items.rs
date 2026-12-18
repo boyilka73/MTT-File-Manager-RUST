@@ -153,7 +153,7 @@ pub(super) fn render(
                         .input(|input| input.pointer.hover_pos())
                         .is_some_and(|position| pin_rect.contains(position));
                     let pin_color = if pin_hovered {
-                        Color32::from_rgb(220, 60, 60)
+                        crate::ui::theme::settings_colors(ui.ctx()).error
                     } else {
                         Color32::from_gray(140)
                     };

@@ -8,7 +8,7 @@ use mtt_workspace_ui::{ThemeFormat, ThemePreset};
 use rust_i18n::t;
 
 pub(super) fn show(ui: &mut egui::Ui, app: &mut ImageViewerApp) {
-    settings_ui::subsection_header(ui, &t!("settings.themes_transfer"), "");
+    settings_ui::section_header(ui, &t!("settings.themes_transfer"), "");
     settings_ui::card_frame(ui.ctx()).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {

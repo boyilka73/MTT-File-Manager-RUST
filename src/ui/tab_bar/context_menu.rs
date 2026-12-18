@@ -128,7 +128,7 @@ pub(crate) fn close_control(
     }
     if pinned {
         let pin_color = if response.hovered() {
-            egui::Color32::from_rgb(220, 60, 60)
+            crate::ui::theme::settings_colors(ui.ctx()).error
         } else {
             egui::Color32::from_gray(140)
         };

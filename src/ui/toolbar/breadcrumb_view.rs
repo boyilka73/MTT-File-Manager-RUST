@@ -174,7 +174,7 @@ fn drop_on_segment(ui: &egui::Ui, rect: egui::Rect, target: &str) -> Option<Tool
     ui.painter().rect_stroke(
         rect,
         3.0,
-        egui::Stroke::new(2.0, egui::Color32::from_rgb(24, 122, 255)),
+        egui::Stroke::new(2.0, crate::ui::theme::accent_color(ui.ctx())),
         egui::StrokeKind::Inside,
     );
     released.then(|| ToolbarAction::DropItemsTo(target.to_owned()))

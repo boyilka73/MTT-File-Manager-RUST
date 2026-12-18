@@ -12,7 +12,7 @@ pub(super) const CATEGORY: Category = Category {
         spec!(Preview, "preview", Info, TogglePreviewPanel),
         spec!(Sidebar, "sidebar", Sidebar, ToggleLeftSidebar),
         spec!(DualPanel, "dual_panel", DualPanel, ToggleDualPanel),
-        spec!(QuadroView, "dual_panel", DualPanel),
+        spec!(QuadroView, "quadro_view", DualPanel),
         spec!(HiddenFiles, "hidden_files", Eye),
         spec!(LockFolder, "lock_folder", Lock),
         spec!(LockFolderTree, "lock_folder_tree", Lock),

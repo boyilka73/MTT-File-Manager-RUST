@@ -29,6 +29,13 @@ impl ImageViewerApp {
         }
         match command {
             Command::NewTab => self.create_default_tab(),
+            Command::DualPanel => {
+                if self.dual_panel_enabled {
+                    self.dual_panel_disable();
+                } else {
+                    self.dual_panel_enable();
+                }
+            }
             Command::CloseTab => self.close_main_tab(self.tab_manager.active_tab),
             Command::ReopenTab => self.reopen_closed_main_tab(),
             Command::Back => self.go_back(),

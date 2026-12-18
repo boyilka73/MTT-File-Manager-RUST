@@ -260,7 +260,7 @@ fn render(ui: &mut egui::Ui, file: &crate::domain::file_entry::FileEntry, highli
         }
         PreviewContentStatus::Failed => {
             ui.colored_label(
-                egui::Color32::from_rgb(232, 17, 35),
+                crate::ui::theme::settings_colors(ui.ctx()).error,
                 rust_i18n::t!("preview.content_unavailable").to_string(),
             );
         }

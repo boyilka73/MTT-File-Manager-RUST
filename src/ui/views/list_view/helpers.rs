@@ -40,7 +40,7 @@ pub(super) fn render_status_badge(ui: &mut egui::Ui, pos: Pos2, status: SyncStat
     match status {
         SyncStatus::CloudOnly => {
             // Blue cloud icon - file needs download
-            painter.circle_filled(badge_center, badge_radius, Color32::from_rgb(0, 120, 215));
+            painter.circle_filled(badge_center, badge_radius, crate::ui::theme::accent_color(ui.ctx()));
             if !crate::ui::icon_pack::paint_glyph(
                 painter,
                 crate::ui::icon_pack::IconId::Cloud,
@@ -59,7 +59,7 @@ pub(super) fn render_status_badge(ui: &mut egui::Ui, pos: Pos2, status: SyncStat
         }
         SyncStatus::Syncing => {
             // Blue circular arrows - file is being synced
-            painter.circle_filled(badge_center, badge_radius, Color32::from_rgb(0, 120, 215));
+            painter.circle_filled(badge_center, badge_radius, crate::ui::theme::accent_color(ui.ctx()));
             if !crate::ui::icon_pack::paint_glyph(
                 painter,
                 crate::ui::icon_pack::IconId::Sync,
@@ -78,7 +78,7 @@ pub(super) fn render_status_badge(ui: &mut egui::Ui, pos: Pos2, status: SyncStat
         }
         SyncStatus::Pinned => {
             // Green solid circle with check - always keep on device
-            painter.circle_filled(badge_center, badge_radius, Color32::from_rgb(0, 150, 0));
+            painter.circle_filled(badge_center, badge_radius, crate::ui::theme::settings_colors(ui.ctx()).success);
             painter.text(
                 badge_center,
                 egui::Align2::CENTER_CENTER,
@@ -93,14 +93,14 @@ pub(super) fn render_status_badge(ui: &mut egui::Ui, pos: Pos2, status: SyncStat
             painter.circle_stroke(
                 badge_center,
                 badge_radius - 1.0,
-                egui::Stroke::new(2.0, Color32::from_rgb(0, 150, 0)),
+                egui::Stroke::new(2.0, crate::ui::theme::settings_colors(ui.ctx()).success),
             );
             painter.text(
                 badge_center,
                 egui::Align2::CENTER_CENTER,
                 "✓",
                 FontId::proportional(10.0),
-                Color32::from_rgb(0, 150, 0),
+                crate::ui::theme::settings_colors(ui.ctx()).success,
             );
         }
         SyncStatus::None => {} // Already handled above

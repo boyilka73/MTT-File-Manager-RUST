@@ -162,7 +162,7 @@ fn render_tree_node(
             ui.painter().rect_stroke(
                 row_rect,
                 0.0,
-                egui::Stroke::new(2.0, Color32::from_rgb(24, 122, 255)),
+                egui::Stroke::new(2.0, crate::ui::theme::accent_color(ui.ctx())),
                 egui::StrokeKind::Inside,
             );
         } else if is_selected {

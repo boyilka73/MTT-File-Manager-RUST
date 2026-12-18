@@ -32,7 +32,7 @@ pub(crate) fn paint_target(ui: &egui::Ui, row: Rect) {
     ui.painter().rect_stroke(
         row,
         0.0,
-        egui::Stroke::new(2.0, Color32::from_rgb(24, 122, 255)),
+        egui::Stroke::new(2.0, crate::ui::theme::accent_color(ui.ctx())),
         egui::StrokeKind::Inside,
     );
 }

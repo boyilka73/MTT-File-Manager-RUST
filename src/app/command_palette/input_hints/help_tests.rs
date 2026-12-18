@@ -27,7 +27,7 @@ fn keyboard_hints_follow_remappings_for_every_bindable_command() {
             assert!(text.contains("Ctrl+Shift+K"), "{command:?}: {text}");
         }
     }
-    assert!(help(Command::QuadroView, &shortcuts).contains("Ctrl+Shift+D"));
-    assert!(!help(Command::ClearSelection, &shortcuts).contains("%{"));
+    assert!(summary(Command::QuadroView, &shortcuts).contains("Ctrl+Shift+D"));
+    assert!(!summary(Command::ClearSelection, &shortcuts).contains("%{"));
     assert!(summary(Command::ClearSelection, &shortcuts).is_empty());
 }

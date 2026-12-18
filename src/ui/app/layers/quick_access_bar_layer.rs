@@ -161,7 +161,7 @@ pub(crate) fn render_quick_access_bar_layer(app: &mut ImageViewerApp, root_ui: &
                                 ui.painter().rect_stroke(
                                     rect,
                                     5.0,
-                                    egui::Stroke::new(2.0, Color32::from_rgb(24, 122, 255)),
+                                    egui::Stroke::new(2.0, crate::ui::theme::accent_color(ui.ctx())),
                                     egui::StrokeKind::Inside,
                                 );
                             }
@@ -271,7 +271,7 @@ pub(crate) fn render_quick_access_bar_layer(app: &mut ImageViewerApp, root_ui: &
                                         item_response.on_hover_text(path)
                                     };
                                     let pin_color = if pin_response.hovered() {
-                                        Color32::from_rgb(220, 60, 60)
+                                        crate::ui::theme::settings_colors(ui.ctx()).error
                                     } else {
                                         Color32::from_gray(140)
                                     };

@@ -71,7 +71,7 @@ pub(super) fn render_markdown_preview(ui: &mut egui::Ui, file: &FileEntry) {
         }
         super::text_preview::PreviewContentStatus::Failed => {
             ui.colored_label(
-                egui::Color32::from_rgb(232, 17, 35),
+                crate::ui::theme::settings_colors(ui.ctx()).error,
                 rust_i18n::t!("preview.content_unavailable").to_string(),
             );
             return;

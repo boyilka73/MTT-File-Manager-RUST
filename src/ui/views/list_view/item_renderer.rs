@@ -202,7 +202,7 @@ pub(super) fn render_list_item(    ui: &mut Ui,
                 .is_some_and(|path| *path == item.path);
         if candidate || target {
             let color = if target {
-                Color32::from_rgb(24, 122, 255)
+                crate::ui::theme::accent_color(ui.ctx())
             } else {
                 accent.gamma_multiply(0.75)
             };

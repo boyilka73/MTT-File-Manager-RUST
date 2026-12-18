@@ -4,7 +4,7 @@ use eframe::egui;
 use rust_i18n::t;
 
 /// Sidebar entries in display order, as (translation key, icon, section).
-const ENTRIES: [(&str, SettingsIcon, SettingsSection); 12] = [
+const ENTRIES: [(&str, SettingsIcon, SettingsSection); 14] = [
     (
         "settings.general",
         SettingsIcon::Sliders,
@@ -55,6 +55,16 @@ const ENTRIES: [(&str, SettingsIcon, SettingsSection); 12] = [
         "settings.virtual_drives",
         SettingsIcon::Drive,
         SettingsSection::VirtualDrives,
+    ),
+    (
+        "settings.color_filters",
+        SettingsIcon::Eye,
+        SettingsSection::ColorFilters,
+    ),
+    (
+        "settings.themes_page",
+        SettingsIcon::Palette,
+        SettingsSection::Themes,
     ),
     ("settings.about", SettingsIcon::Info, SettingsSection::About),
 ];

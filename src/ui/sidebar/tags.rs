@@ -312,7 +312,7 @@ fn render_tag_level(
                 ui.painter().hline(
                     rect.left()..=rect.right(),
                     y,
-                    egui::Stroke::new(2.0, Color32::from_rgb(0, 120, 215)),
+                    egui::Stroke::new(2.0, crate::ui::theme::accent_color(ui.ctx())),
                 );
             }
         }

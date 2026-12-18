@@ -28,7 +28,7 @@ pub(super) fn render_window_controls(
     } else {
         theme::color_hover()
     };
-    let close_hover_bg = Color32::from_rgb(232, 17, 35);
+    let close_hover_bg = crate::ui::theme::settings_colors(ui.ctx()).error;
 
     ui.spacing_mut().item_spacing.x = 0.0;
 

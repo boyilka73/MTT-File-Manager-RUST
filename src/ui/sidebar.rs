@@ -350,7 +350,7 @@ pub fn render_quick_access(ui: &mut egui::Ui, ctx: &mut SidebarContext) -> Optio
                     ui.painter().rect_stroke(
                         rect,
                         0.0,
-                        egui::Stroke::new(2.0, Color32::from_rgb(24, 122, 255)),
+                        egui::Stroke::new(2.0, crate::ui::theme::accent_color(ui.ctx())),
                         egui::StrokeKind::Inside,
                     );
                 }
@@ -599,7 +599,7 @@ pub fn render_sidebar_drives(
                     ui.painter().rect_stroke(
                         rect,
                         0.0,
-                        egui::Stroke::new(2.0, Color32::from_rgb(24, 122, 255)),
+                        egui::Stroke::new(2.0, crate::ui::theme::accent_color(ui.ctx())),
                         egui::StrokeKind::Inside,
                     );
                 } else if is_selected {
@@ -735,7 +735,7 @@ pub fn render_sidebar_drives(
 
                     if let Some(eject_response) = eject_response.as_ref() {
                         let eject_color = if eject_response.hovered() {
-                            Color32::from_rgb(220, 60, 60)
+                            crate::ui::theme::settings_colors(ui.ctx()).error
                         } else {
                             Color32::from_gray(140)
                         };

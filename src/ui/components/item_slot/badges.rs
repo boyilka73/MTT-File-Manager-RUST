@@ -22,7 +22,7 @@ pub(super) fn render_sync_badge(ui: &mut egui::Ui, thumb_rect: egui::Rect, statu
             painter.circle_filled(
                 badge_center,
                 badge_radius,
-                egui::Color32::from_rgb(0, 120, 215),
+                crate::ui::theme::accent_color(ui.ctx()),
             );
             if !crate::ui::icon_pack::paint_glyph(
                 painter,
@@ -45,7 +45,7 @@ pub(super) fn render_sync_badge(ui: &mut egui::Ui, thumb_rect: egui::Rect, statu
             painter.circle_filled(
                 badge_center,
                 badge_radius,
-                egui::Color32::from_rgb(0, 120, 215),
+                crate::ui::theme::accent_color(ui.ctx()),
             );
             if !crate::ui::icon_pack::paint_glyph(
                 painter,
@@ -68,7 +68,7 @@ pub(super) fn render_sync_badge(ui: &mut egui::Ui, thumb_rect: egui::Rect, statu
             painter.circle_filled(
                 badge_center,
                 badge_radius,
-                egui::Color32::from_rgb(0, 150, 0),
+                crate::ui::theme::settings_colors(ui.ctx()).success,
             );
             painter.text(
                 badge_center,
@@ -84,14 +84,14 @@ pub(super) fn render_sync_badge(ui: &mut egui::Ui, thumb_rect: egui::Rect, statu
             painter.circle_stroke(
                 badge_center,
                 badge_radius - 1.0,
-                egui::Stroke::new(2.0, egui::Color32::from_rgb(0, 150, 0)),
+                egui::Stroke::new(2.0, crate::ui::theme::settings_colors(ui.ctx()).success),
             );
             painter.text(
                 badge_center,
                 egui::Align2::CENTER_CENTER,
                 "✓",
                 egui::FontId::proportional(11.0),
-                egui::Color32::from_rgb(0, 150, 0),
+                crate::ui::theme::settings_colors(ui.ctx()).success,
             );
         }
         SyncStatus::None => {} // Already handled above

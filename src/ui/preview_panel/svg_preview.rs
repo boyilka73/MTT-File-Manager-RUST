@@ -116,7 +116,7 @@ pub(super) fn render_svg_preview(
             let _ = render_texture_with_overlay(ui, file, texture, svg_manager);
         } else if state.failed {
             ui.colored_label(
-                egui::Color32::from_rgb(232, 17, 35),
+                crate::ui::theme::settings_colors(ui.ctx()).error,
                 rust_i18n::t!("preview.content_unavailable").to_string(),
             );
         } else {

@@ -26,7 +26,7 @@ pub fn render_theme_settings_page(ui: &mut egui::Ui, app: &mut ImageViewerApp) {
 
 /// Пресеты: карточка с образцом палитры, одно нажатие — вся тема.
 fn render_presets(ui: &mut egui::Ui, app: &mut ImageViewerApp) {
-    settings_ui::subsection_header(ui, &t!("settings.themes_presets"), "");
+    settings_ui::section_header(ui, &t!("settings.themes_presets"), "");
     ui.label(
         RichText::new(t!("settings.themes_presets_hint").to_string())
             .size(12.0)
@@ -170,7 +170,7 @@ fn paint_preset(
 
 /// Покраска элементов: цвет, прозрачность и радиус, по карточкам в две колонки.
 fn render_elements(ui: &mut egui::Ui, app: &mut ImageViewerApp) {
-    settings_ui::subsection_header(ui, &t!("settings.themes_elements"), "");
+    settings_ui::section_header(ui, &t!("settings.themes_elements"), "");
     ui.label(
         RichText::new(t!("settings.themes_elements_hint").to_string())
             .size(12.0)
@@ -294,7 +294,7 @@ fn element_row(
 
 /// Плотность: строки формы вместо сырой сетки.
 fn render_density(ui: &mut egui::Ui, app: &mut ImageViewerApp) {
-    settings_ui::subsection_header(ui, &t!("settings.themes_density"), "");
+    settings_ui::section_header(ui, &t!("settings.themes_density"), "");
     ui.label(
         RichText::new(t!("settings.themes_density_hint").to_string())
             .size(12.0)

@@ -80,6 +80,8 @@ fn row(ui: &mut egui::Ui, app: &mut ImageViewerApp, colors: &theme::SettingsColo
                 }
             }
         }
+        // Служба остановлена или устарела: рядом со статусом кнопка починки.
+        super::render_service_fix_button(ui, app);
         if let Some(message) = fallback {
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;

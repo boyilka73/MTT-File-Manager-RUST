@@ -1,6 +1,8 @@
 use crate::app::navigation_state::ThemeMode;
 use crate::ui::components::settings_ui::{self, Group, SettingRow, SettingsIcon};
+use crate::ui::theme;
 use eframe::egui;
+use eframe::egui::RichText;
 use rust_i18n::t;
 
 mod clipboard_highlights;
@@ -69,7 +71,7 @@ pub fn render_appearance_page(ui: &mut egui::Ui, app: &mut crate::app::ImageView
 
 /// Читаемость текста на темах с неудачным контрастом: авто или вручную.
 fn render_text_contrast(ui: &mut egui::Ui, app: &mut crate::app::ImageViewerApp) {
-    settings_ui::subsection_header(ui, &t!("settings.text_contrast"), "");
+    settings_ui::section_header(ui, &t!("settings.text_contrast"), "");
     let labels = [
         t!("settings.text_contrast_auto").to_string(),
         t!("settings.text_contrast_light").to_string(),
