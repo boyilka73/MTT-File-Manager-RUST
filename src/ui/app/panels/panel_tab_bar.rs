@@ -106,7 +106,7 @@ pub(super) fn render_panel_tab_bar(
     let inactive_bg = if dark {
         crate::ui::theme::palette::background(ui.ctx(), egui::Color32::from_rgb(30, 30, 30))
     } else {
-        egui::Color32::from_rgb(230, 230, 230)
+        crate::ui::theme::palette::surface(ui.ctx(), egui::Color32::from_rgb(230, 230, 230))
     };
     let hover_bg = if dark {
         crate::ui::theme::palette::hover(ui.ctx(), egui::Color32::from_rgb(52, 52, 52))
@@ -116,7 +116,7 @@ pub(super) fn render_panel_tab_bar(
     let active_text = if dark {
         crate::ui::theme::text_color(ui.ctx())
     } else {
-        egui::Color32::from_rgb(30, 30, 30)
+        crate::ui::theme::palette::background(ui.ctx(), egui::Color32::from_rgb(30, 30, 30))
     };
     let inactive_text = if dark {
         crate::ui::theme::secondary_text_color(ui.ctx())

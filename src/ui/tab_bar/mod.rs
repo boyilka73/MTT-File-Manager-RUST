@@ -85,12 +85,12 @@ pub fn render_tab_bar(
     let active_bg = if is_dark {
         crate::ui::theme::palette::surface(ui.ctx(), Color32::from_rgb(45, 45, 45))
     } else {
-        Color32::from_rgb(243, 243, 243) // Light gray for active tab (Windows Explorer style)
+        crate::ui::theme::palette::surface(ui.ctx(), Color32::from_rgb(243, 243, 243)) // Light gray for active tab (Windows Explorer style)
     };
     let inactive_bg = if is_dark {
         crate::ui::theme::palette::background(ui.ctx(), Color32::from_rgb(30, 30, 30))
     } else {
-        Color32::from_rgb(230, 230, 230) // Darker gray for inactive tabs
+        crate::ui::theme::palette::surface(ui.ctx(), Color32::from_rgb(230, 230, 230)) // Darker gray for inactive tabs
     };
     // Use opaque hover colors in tab bar to avoid tone mismatch with rounded-tab dual-pass paint.
     let hover_bg = if is_dark {
@@ -101,7 +101,7 @@ pub fn render_tab_bar(
     let text_color = if is_dark {
         crate::ui::theme::text_color(ui.ctx())
     } else {
-        Color32::from_rgb(30, 30, 30)
+        crate::ui::theme::palette::background(ui.ctx(), Color32::from_rgb(30, 30, 30))
     };
     let inactive_text = if is_dark {
         crate::ui::theme::secondary_text_color(ui.ctx())
