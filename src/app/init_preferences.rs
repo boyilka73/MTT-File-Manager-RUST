@@ -35,12 +35,19 @@ pub(super) struct StartupPreferences {
     pub(super) language: String,
     pub(super) theme_mode: ThemeMode,
     pub(super) folder_appearance: crate::domain::folder_appearance::FolderAppearance,
+    pub(super) icon_pack: crate::domain::icon_pack::IconPack,
+    pub(super) icon_weight: crate::domain::icon_pack::IconWeight,
+    pub(super) icon_areas: crate::domain::icon_area::IconAreas,
+    pub(super) show_thumbnails: bool,
+    pub(super) show_folder_previews: bool,
     pub(super) list_stripes_enabled: bool,
-    pub(super) date_age_colors_enabled: bool,
     pub(super) color_rules_name_only: bool,
     pub(super) color_rules_opacity: u8,
     pub(super) theme_text_contrast: crate::ui::text_contrast::TextContrast,
     pub(super) workspace_snap_divisions: u32,
+    pub(super) date_age_colors: crate::ui::date_age_colors::DateAgePreferences,
+    pub(super) drive_usage_colors: crate::ui::drive_usage_colors::DriveUsageColors,
+    pub(super) file_type_colors: crate::ui::file_type_colors::FileTypeColors,
     pub(super) always_on_top: bool,
     pub(super) local_search_include_subfolders: bool,
     pub(super) clipboard_highlights: crate::ui::clipboard_feedback::HighlightPreferences,
@@ -73,6 +80,8 @@ pub(super) struct StartupPreferences {
     pub(super) tab_preferences: crate::app::tab_preferences::TabPreferences,
     pub(super) date_format: crate::domain::date_format::DateFormat,
     pub(super) global_search_engine: crate::workers::global_search_worker::SearchEngine,
+    pub(super) global_search_view:
+        crate::app::global_search_state::view_preferences::ViewPreferences,
     pub(super) cleanup_age_hours: u64,
     pub(super) cleanup_delete_mode: crate::domain::cleanup::CleanupDeleteMode,
     pub(super) cleanup_history: Vec<crate::domain::cleanup::CleanupRunSummary>,
@@ -83,6 +92,17 @@ impl StartupPreferences {
         // PERF: Load all preferences in a single SQL query + lock acquisition
         // instead of 18 individual get_preference() calls.
         let prefs = app_state_db.get_all_preferences();
+
+        // Read by folder-size workers on other threads, so it lives in a
+        // process-wide value rather than in the app state.
+        crate::infrastructure::folder_size_policy::set(
+            crate::infrastructure::folder_size_policy::FolderSizeDrives::from_preference(
+                prefs
+                    .get(crate::infrastructure::folder_size_policy::PREFERENCE_KEY)
+                    .map(String::as_str)
+                    .unwrap_or_default(),
+            ),
+        );
 
         let sort_mode = prefs
             .get("sort_mode")
@@ -249,6 +269,18 @@ impl StartupPreferences {
             .get(crate::domain::folder_appearance::FolderAppearance::PREFERENCE_KEY)
             .map(|value| crate::domain::folder_appearance::FolderAppearance::from_preference(value))
             .unwrap_or_default();
+        let icon_pack = prefs
+            .get(crate::domain::icon_pack::IconPack::PREFERENCE_KEY)
+            .map(|value| crate::domain::icon_pack::IconPack::from_preference(value))
+            .unwrap_or_default();
+        let icon_weight = prefs
+            .get(crate::domain::icon_pack::IconWeight::PREFERENCE_KEY)
+            .map(|value| crate::domain::icon_pack::IconWeight::from_preference(value))
+            .unwrap_or_default();
+        let icon_areas = prefs
+            .get(crate::domain::icon_area::IconAreas::PREFERENCE_KEY)
+            .map(|value| crate::domain::icon_area::IconAreas::from_preference(value))
+            .unwrap_or_default();
 
         let gpu_backend_preference = prefs
             .get("gpu_backend")
@@ -413,6 +445,8 @@ impl StartupPreferences {
                         .get(crate::workers::global_search_worker::ENGINE_PREFERENCE)
                         .map(String::as_str),
                 ),
+            global_search_view:
+                crate::app::global_search_state::view_preferences::ViewPreferences::load(&prefs),
             date_format: crate::domain::date_format::DateFormat::from_preference(
                 prefs
                     .get("date_format")
@@ -446,6 +480,19 @@ impl StartupPreferences {
             language,
             theme_mode,
             folder_appearance,
+            icon_pack,
+            icon_weight,
+            icon_areas,
+            show_thumbnails: crate::ui::media_previews::from_preference(
+                prefs
+                    .get(crate::ui::media_previews::THUMBNAILS_KEY)
+                    .map(String::as_str),
+            ),
+            show_folder_previews: crate::ui::media_previews::from_preference(
+                prefs
+                    .get(crate::ui::media_previews::FOLDER_PREVIEWS_KEY)
+                    .map(String::as_str),
+            ),
             clipboard_highlights: crate::ui::clipboard_feedback::HighlightPreferences::load(
                 prefs
                     .get(crate::ui::clipboard_feedback::PREFERENCE_KEY)
@@ -461,9 +508,25 @@ impl StartupPreferences {
                     .get(crate::ui::always_on_top::PREFERENCE_KEY)
                     .map(String::as_str),
             ),
-            date_age_colors_enabled: crate::ui::date_age_colors::from_preference(
+            drive_usage_colors: crate::ui::drive_usage_colors::DriveUsageColors::load(
+                prefs
+                    .get(crate::ui::drive_usage_colors::PREFERENCE_KEY)
+                    .map(String::as_str),
+            ),
+            date_age_colors: crate::ui::date_age_colors::DateAgePreferences::load(
                 prefs
                     .get(crate::ui::date_age_colors::PREFERENCE_KEY)
+                    .map(String::as_str),
+                prefs
+                    .get(crate::ui::date_age_colors::COLORS_PREFERENCE_KEY)
+                    .map(String::as_str),
+            ),
+            file_type_colors: crate::ui::file_type_colors::FileTypeColors::load(
+                prefs
+                    .get(crate::ui::file_type_colors::PREFERENCE_KEY)
+                    .map(String::as_str),
+                prefs
+                    .get(crate::ui::file_type_colors::COLORS_PREFERENCE_KEY)
                     .map(String::as_str),
             ),
             color_rules_name_only: crate::ui::row_color::from_preference(
@@ -530,7 +593,16 @@ impl StartupPreferences {
 mod folder_appearance_tests;
 
 #[cfg(test)]
+mod icon_pack_tests;
+
+#[cfg(test)]
 mod list_stripes_tests;
+
+#[cfg(test)]
+mod media_previews_tests;
+
+#[cfg(test)]
+mod drive_usage_colors_tests;
 
 #[cfg(test)]
 mod clipboard_highlights_tests;

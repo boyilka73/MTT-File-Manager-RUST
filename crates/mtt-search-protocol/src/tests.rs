@@ -267,6 +267,15 @@ fn regex_requests_leave_existing_wire_discriminants_unchanged() {
             },
         ),
     ];
+    let requests = requests.into_iter().chain([
+        (12, SearchRequest::GetIndexingDrives),
+        (
+            13,
+            SearchRequest::SetIndexingDrives {
+                selection: IndexingDriveSelection::all(false).with_drive('C', true),
+            },
+        ),
+    ]);
     for (discriminant, request) in requests {
         let frame = encode_message(&request).unwrap();
         assert_eq!(&frame[4..8], &discriminant.to_le_bytes());
@@ -416,6 +425,36 @@ fn subtree_query_validates_root_and_limit() {
         .validate()
         .is_err());
     assert!(request(r"C:\Folder".into(), MAX_RESULT_ITEMS as u32 + 1)
+        .validate()
+        .is_err());
+}
+
+#[test]
+fn indexing_drives_messages_round_trip_and_validate_masks() {
+    let state = IndexingDrivesState {
+        selection: IndexingDriveSelection::all(true).with_drive('D', false),
+        to_index: Some(0),
+    };
+    let frame = encode_message(&SearchResponse::IndexingDrives(state)).unwrap();
+    let decoded: SearchResponse = decode_message(&frame[4..]).unwrap();
+    decoded.validate().unwrap();
+    let SearchResponse::IndexingDrives(decoded) = decoded else {
+        panic!("unexpected variant");
+    };
+    assert_eq!(decoded, state);
+
+    let bad = IndexingDriveSelection {
+        index_by_default: true,
+        exceptions: u32::MAX,
+    };
+    assert!(SearchRequest::SetIndexingDrives { selection: bad }
+        .validate()
+        .is_err());
+    let bad_state = IndexingDrivesState {
+        selection: IndexingDriveSelection::all(true),
+        to_index: Some(u32::MAX),
+    };
+    assert!(SearchResponse::IndexingDrives(bad_state)
         .validate()
         .is_err());
 }

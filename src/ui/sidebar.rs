@@ -193,7 +193,14 @@ pub fn render_sidebar_this_pc(
         let mut cursor_x = header_rect_full.min.x + 8.0;
 
         // Icon
-        if let Some(icon) = ctx.computer_icon {
+        let computer_icon = crate::ui::icon_pack::id_texture(
+            ui.ctx(),
+            crate::domain::icon_area::IconArea::ListPlaces,
+            crate::ui::icon_pack::IconId::Computer,
+            crate::domain::file_entry::IconSize::Large,
+        )
+        .or_else(|| ctx.computer_icon.cloned());
+        if let Some(icon) = &computer_icon {
             let icon_rect = Rect::from_center_size(
                 Pos2::new(cursor_x + 8.0, header_rect_full.center().y),
                 egui::vec2(18.0, 18.0),
@@ -351,7 +358,10 @@ pub fn render_quick_access(ui: &mut egui::Ui, ctx: &mut SidebarContext) -> Optio
                 let mut cursor_x = rect.min.x + 12.0;
 
                 // Recycle Bin has a dedicated shell extraction path to match Explorer.
-                let recycle_icon = ctx.icon_loader.ensure_recycle_bin_icon(ui.ctx());
+                let recycle_icon = ctx.icon_loader.ensure_recycle_bin_icon(
+                    ui.ctx(),
+                    crate::domain::icon_area::IconArea::ListPlaces,
+                );
 
                 if let Some(icon) = recycle_icon {
                     let icon_rect = Rect::from_center_size(
@@ -640,7 +650,11 @@ pub fn render_sidebar_drives(
                 }
 
                 // Try to load real drive icon (via IconLoader)
-                let drive_icon = ctx.icon_loader.get_or_load_drive_icon(ui.ctx(), disk_path);
+                let drive_icon = ctx.icon_loader.get_or_load_drive_icon(
+                    ui.ctx(),
+                    crate::domain::icon_area::IconArea::ListPlaces,
+                    disk_path,
+                );
 
                 if let Some(icon) = drive_icon {
                     let icon_rect = Rect::from_center_size(
@@ -713,7 +727,7 @@ pub fn render_sidebar_drives(
                                 ui.painter().rect_filled(
                                     filled_rect,
                                     1.0,
-                                    crate::ui::theme::drive_usage_color(usage_ratio),
+                                    crate::ui::theme::drive_usage_color(ui.ctx(), usage_ratio),
                                 );
                             }
                         }
@@ -726,13 +740,21 @@ pub fn render_sidebar_drives(
                             Color32::from_gray(140)
                         };
 
-                        ui.painter().text(
+                        if !crate::ui::icon_pack::paint_glyph(
+                            ui.painter(),
+                            crate::ui::icon_pack::IconId::Eject,
                             eject_rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "⏏",
-                            egui::FontId::proportional(13.0),
+                            13.0,
                             eject_color,
-                        );
+                        ) {
+                            ui.painter().text(
+                                eject_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "⏏",
+                                egui::FontId::proportional(13.0),
+                                eject_color,
+                            );
+                        }
                     }
                 }
             }
@@ -861,40 +883,19 @@ pub fn render_sidebar_drives(
                                 crate::ui::views::common::TOOLTIP_DELAY_SECS - hover_duration
                                     + 0.01,
                             ));
-                    } else if let Some(drive) = ctx.drive_info_cache.get(disk_path.as_str()) {
-                        if let Some(mouse_pos) = ui.input(|i| i.pointer.hover_pos()) {
-                            let tooltip_layer = egui::LayerId::new(
-                                egui::Order::Tooltip,
-                                response.id.with("tooltip"),
+                    } else {
+                        let icon = ctx.icon_loader.get_or_load_drive_icon(
+                            ui.ctx(),
+                            crate::domain::icon_area::IconArea::ListPlaces,
+                            disk_path,
+                        );
+                        if let Some(drive) = ctx.drive_info_cache.get(disk_path.as_str()) {
+                            let card = crate::ui::views::file_tooltip::drive_card(
+                                std::borrow::Cow::Borrowed(disk_label.as_str()),
+                                drive,
+                                icon.as_ref(),
                             );
-                            let tooltip_id = response.id.with("tooltip");
-                            let tooltip_response =
-                                crate::ui::video_overlay::without_shadow_if_needed(
-                                    ui.ctx(),
-                                    tooltip_id,
-                                    || {
-                                        egui::Tooltip::always_open(
-                                            ui.ctx().clone(),
-                                            tooltip_layer,
-                                            response.id,
-                                            mouse_pos,
-                                        )
-                                        .show(
-                                            |ui: &mut egui::Ui| {
-                                                crate::ui::views::file_tooltip::drive_tooltip_body(
-                                                    ui, disk_label, drive,
-                                                );
-                                            },
-                                        )
-                                    },
-                                );
-                            if let Some(tooltip_response) = tooltip_response {
-                                crate::ui::video_overlay::register_rect(
-                                    ui.ctx(),
-                                    tooltip_id,
-                                    tooltip_response.response.rect,
-                                );
-                            }
+                            crate::ui::views::file_tooltip::show(ui, response.id, &card);
                         }
                     }
                 }

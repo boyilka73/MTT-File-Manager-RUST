@@ -223,75 +223,6 @@ pub(super) fn handle_rename(
     }
 }
 
-pub(super) fn handle_rename_batch(
-    renames: Vec<(PathBuf, String)>,
-    hwnd: SendHwnd,
-    result_sender: &Sender<FileOperationResult>,
-) {
-    let total = renames.len();
-    let mut successful_count = 0usize;
-    let mut invalid_name_failures = 0usize;
-    let mut other_failures = 0usize;
-
-    for (index, (path, new_name)) in renames.into_iter().enumerate() {
-        let current_name = new_name.clone();
-        match sanitize_operation_path(&path) {
-            Ok(valid_path) => {
-                if crate::infrastructure::windows::is_drive_root_path(&valid_path) {
-                    other_failures += 1;
-                } else if is_invalid_rename_target(&new_name) {
-                    log::warn!(
-                        "[SECURITY] Batch rename blocked item: invalid target name '{}'",
-                        new_name
-                    );
-                    invalid_name_failures += 1;
-                } else if shell_operations::rename_item_with_shell(&valid_path, &new_name, hwnd.0) {
-                    if let Some(parent) = valid_path.parent().map(|p| p.to_path_buf()) {
-                        // Send a per-item completion event so the UI can update
-                        // each entry incrementally without a full folder reload.
-                        let _ = result_sender.send(FileOperationResult::RenameCompleted {
-                            path: valid_path,
-                            new_name,
-                            parent_folder: parent,
-                        });
-                        successful_count += 1;
-                    }
-                } else {
-                    other_failures += 1;
-                }
-            }
-            Err(err) => {
-                log::warn!("[SECURITY] Batch rename blocked item: {}", err);
-                other_failures += 1;
-            }
-        }
-
-        let _ = result_sender.send(FileOperationResult::RenameBatchProgress {
-            completed: index + 1,
-            total,
-            current_name,
-        });
-    }
-
-    if successful_count > 0 {
-        let _ = result_sender.send(FileOperationResult::RenameBatchCompleted {
-            count: successful_count,
-        });
-    }
-
-    if invalid_name_failures > 0 {
-        let _ = result_sender.send(FileOperationResult::OperationFailed {
-            message: rust_i18n::t!("operations.error_invalid_name").to_string(),
-        });
-    }
-
-    if other_failures > 0 {
-        let _ = result_sender.send(FileOperationResult::OperationFailed {
-            message: rust_i18n::t!("operations.error_cancelled").to_string(),
-        });
-    }
-}
-
 pub(super) fn handle_copy(
     path: PathBuf,
     dest_folder: PathBuf,
@@ -1340,6 +1271,13 @@ pub(super) fn handle_delete_permanently(
             }
             let success =
                 shell_operations::delete_items_permanently_with_shell(&valid_paths, hwnd.0);
+            // Shell leaves each removed bin entry's index record behind, also
+            // when the operation stopped partway.
+            recycle_bin::index_cleanup::settle(
+                valid_paths
+                    .iter()
+                    .filter_map(|path| path.to_str().and_then(recycle_bin::entries::data_entry)),
+            );
             if !success {
                 log::warn!("[FILE-OP] Permanent delete cancelled or failed");
                 let _ = result_sender.send(FileOperationResult::OperationFailed {

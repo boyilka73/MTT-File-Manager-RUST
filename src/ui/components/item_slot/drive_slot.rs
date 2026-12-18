@@ -12,9 +12,11 @@ pub(super) fn render_drive_slot<O: ItemSlotOperations>(
     let item = ctx.item;
 
     // Load real drive icon
-    let drive_icon = ctx
-        .icon_loader
-        .get_or_load_drive_icon(ui.ctx(), &item.path.to_string_lossy());
+    let drive_icon = ctx.icon_loader.get_or_load_drive_icon(
+        ui.ctx(),
+        crate::domain::icon_area::IconArea::ListPlaces,
+        &item.path.to_string_lossy(),
+    );
 
     // GEOMETRY
     let available_h = rect.height();
@@ -37,6 +39,7 @@ pub(super) fn render_drive_slot<O: ItemSlotOperations>(
         egui::vec2(icon_size, icon_size),
     );
     let visual_icon_rect = scaled_visual_rect(icon_rect, ctx.hover_scale);
+    ctx.drawn.icon = drive_icon.clone();
 
     if let Some(tex) = drive_icon {
         ui.put(
@@ -67,7 +70,7 @@ pub(super) fn render_drive_slot<O: ItemSlotOperations>(
             egui::vec2(progress_w, 12.0),
         );
 
-        let bar_color = crate::ui::theme::drive_usage_color(usage_ratio);
+        let bar_color = crate::ui::theme::drive_usage_color(ui.ctx(), usage_ratio);
         ui.painter().rect_filled(
             bar_rect,
             2.0,

@@ -22,6 +22,7 @@ mod cloud_icon_stamps;
 mod cloud_root_icons;
 mod file_icons;
 mod folder_navigation_icons;
+pub(crate) use folder_navigation_icons::uses_native_icon;
 mod network_location_icons;
 mod refresh_fingerprint;
 mod special_icons;
@@ -250,6 +251,8 @@ pub struct IconLoader {
     pub icon_cache: LruCache<String, egui::TextureHandle>,
     /// Folder icon texture (cached)
     folder_icon_texture: Option<egui::TextureHandle>,
+    /// Composed Windows-style folder, for areas that do not use an icon pack.
+    native_folder_icon_texture: Option<egui::TextureHandle>,
     /// Computer icon texture (cached)
     computer_icon_texture: Option<egui::TextureHandle>,
     /// Recycle bin icon texture (cached)
@@ -298,6 +301,7 @@ impl IconLoader {
                 NonZeroUsize::new(512).unwrap_or(std::num::NonZeroUsize::MIN),
             ),
             folder_icon_texture: None,
+            native_folder_icon_texture: None,
             computer_icon_texture: None,
             recycle_bin_icon_texture: None,
             drive_icon_cache: LruCache::new(

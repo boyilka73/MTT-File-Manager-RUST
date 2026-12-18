@@ -2,12 +2,14 @@ use serde::{Deserialize, Serialize};
 
 mod disk_analysis;
 mod drive_health;
+mod indexing_drives;
 pub mod name_query;
 mod pipe_access;
 mod regex_name_query;
 pub mod search_pattern;
 pub use disk_analysis::*;
 pub use drive_health::*;
+pub use indexing_drives::*;
 pub use pipe_access::PIPE_CLIENT_ACCESS;
 
 /// Named pipe path for IPC between the search service and the file manager app.
@@ -23,6 +25,16 @@ pub const MAX_RESULT_ITEMS: usize = 10_000;
 
 /// Maximum number of paths in a CheckPathsModified request.
 pub const MAX_CHECK_PATHS: usize = 64;
+
+/// CheckPathsModified remembers a directory's last change for at least this
+/// many seconds; older changes are forgotten. A client must not ask about a
+/// longer window, or it would take "forgotten" for "unchanged".
+pub const PATH_MODIFICATION_RETENTION_SECS: u32 = 600;
+
+/// Error text for a folder-size request that arrives while the client's
+/// access scope of the drive is being built or brought up to date in the
+/// background. The folder was not refused: clients retry shortly.
+pub const ACCESS_SCOPE_PREPARING: &str = "Access scope preparing";
 
 /// Requests sent from the app to the search service.
 #[derive(Serialize, Deserialize, Debug)]
@@ -89,6 +101,14 @@ pub enum SearchRequest {
         filter: SearchFilter,
         cursor: Option<SearchCursor>,
         limit: u32,
+    },
+    /// Which drives are indexed.
+    /// Appended to preserve the bincode discriminants of older requests.
+    GetIndexingDrives,
+    /// Replace which drives are indexed. The service stops the indexers of
+    /// drives turned off and deletes their saved index.
+    SetIndexingDrives {
+        selection: IndexingDriveSelection,
     },
 }
 
@@ -228,6 +248,9 @@ impl SearchRequest {
                 return Err("drive letter must be an ASCII letter".to_string());
             }
         }
+        if let SearchRequest::SetIndexingDrives { selection } = self {
+            selection.validate()?;
+        }
         Ok(())
     }
 }
@@ -266,6 +289,8 @@ pub enum SearchResponse {
     /// Matches the client may see. `complete` is false when the count stopped
     /// at its time budget, so `total` is only a lower bound.
     MatchCount { total: u32, complete: bool },
+    /// Which drives are indexed.
+    IndexingDrives(IndexingDrivesState),
 }
 
 impl SearchResponse {
@@ -285,6 +310,9 @@ impl SearchResponse {
         }
         if let SearchResponse::DiskAnalysis(snapshot) = self {
             snapshot.validate()?;
+        }
+        if let SearchResponse::IndexingDrives(state) = self {
+            state.validate()?;
         }
         Ok(())
     }

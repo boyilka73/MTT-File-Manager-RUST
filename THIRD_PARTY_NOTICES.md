@@ -139,6 +139,73 @@ Notes:
 - Attribution and the upstream license reference are included at
   `third_party_licenses/MATERIAL-DESIGN-ICONIC-FONT-NOTICE.txt`.
 
+### Lucide icons
+
+Files:
+- `assets/icons/lucide/*.svg` (embedded in the executable)
+- `assets/icons/command.svg` (command palette button, shared by all packs)
+
+Source:
+- https://github.com/lucide-icons/lucide
+
+License:
+- ISC License; parts derived from Feather icons are under the MIT License.
+- Full text: `third_party_licenses/LUCIDE-LICENSE.txt`.
+
+### Phosphor icons
+
+Files:
+- `assets/icons/phosphor/*.svg` (embedded in the executable)
+- `assets/icons/phosphor-light/*.svg` and `assets/icons/phosphor-thin/*.svg`
+
+Source:
+- https://github.com/phosphor-icons/core
+
+License:
+- MIT License. Full text: `third_party_licenses/PHOSPHOR-LICENSE.txt`.
+
+### Fluent UI System Icons
+
+Files:
+- `assets/icons/fluent/*.svg` (embedded in the executable)
+- `assets/icons/fluent-20/*.svg` (20 px variants)
+
+Source:
+- https://github.com/microsoft/fluentui-system-icons
+
+License:
+- MIT License. Full text:
+  `third_party_licenses/FLUENTUI-SYSTEM-ICONS-LICENSE.txt`.
+
+### Tabler Icons
+
+Files:
+- `assets/icons/tabler/*.svg` (embedded in the executable)
+
+Source:
+- https://github.com/tabler/tabler-icons
+
+License:
+- MIT License. Full text: `third_party_licenses/TABLER-ICONS-LICENSE.txt`.
+
+### Solar Icon Set
+
+Files:
+- `assets/icons/solar/*.svg` (embedded in the executable)
+
+Source:
+- Solar Icon Set by 480 Design, Line Duotone style:
+  https://www.figma.com/community/file/1166831539721848736
+- Taken from the npm package `@iconify-json/solar` 1.2.18.
+
+License:
+- Creative Commons Attribution 4.0 International (CC BY 4.0).
+  Attribution and changes: `third_party_licenses/SOLAR-ICONS-NOTICE.txt`.
+
+Notes:
+- Upstream versions and the semantic-name mapping for all five icon packs are
+  recorded in `assets/icons/ICON-PACKS.md`.
+
 ## Runtime components distributed with builds or installer
 
 ### libmpv runtime

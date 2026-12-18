@@ -2,8 +2,8 @@
 //!
 //! The docked video is hosted in an owned popup (not a `WS_CHILD`) so DWM
 //! composes it on its own instead of re-composing the whole main window at the
-//! video's frame rate. Windows already keeps owned popups above their owner and
-//! hides them on minimize; this registry covers the rest:
+//! video's frame rate. Windows already keeps owned popups above their owner; this
+//! registry covers the rest:
 //! - follow the owner's client area synchronously from its `WM_MOVE`/`WM_SIZE`
 //!   (egui lays out a frame later, or not at all inside the modal size/move
 //!   loop). The last egui layout is projected onto the new client size through
@@ -16,7 +16,10 @@
 //!   showed up outside the window for a moment;
 //! - hide with the owner when it is hidden (e.g. to the tray) and come back
 //!   only if the UI still wants the surface visible.
+//! - stay visible as a child while the owner is minimized, instead of being
+//!   hidden with it and coming back black.
 
+mod minimize;
 mod reparent;
 mod transition;
 
@@ -125,6 +128,7 @@ pub fn place(hwnd: HWND, owner: HWND, layout: Layout) {
         f.owner = owner.0 as isize;
         f.layout = Some(layout);
     });
+    minimize::watch(hwnd);
     follow(hwnd);
 }
 

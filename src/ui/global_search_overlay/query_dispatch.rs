@@ -53,6 +53,41 @@ pub(super) fn schedule_typed_query(search: &mut GlobalSearchState, typed_at: Ins
     search.pending_query_dispatch_at = Some(typed_at);
 }
 
+/// A changed query or search mode. A change of mode is a new query even if
+/// the text is unchanged.
+pub(super) fn query_edited(search: &mut GlobalSearchState) {
+    if search.query.is_empty() {
+        search.invalidate_search();
+    } else {
+        schedule_typed_query(search, Instant::now());
+    }
+}
+
+/// With no query there is nothing to show: drop results that arrive anyway.
+/// The advanced filters stay as they are; only Reset filters clears them.
+pub(super) fn clear_while_empty(search: &mut GlobalSearchState) {
+    if !search.query.is_empty() {
+        return;
+    }
+    if search.everything_view.is_active() {
+        search.everything_view.stop();
+    }
+    search.regex_error = None;
+    search.result_source = None;
+    search.release_transient_results();
+    search.clear_transient_caches();
+    search.loading = false;
+    search.requested_offset = 0;
+    search.requested_limit = INITIAL_PAGE_LIMIT;
+    search.pending_query_dispatch_at = None;
+    search.pending_query_typed_at = None;
+    search.first_page_to_render = None;
+    search.scroll_offset_y = 0.0;
+    search.last_scroll_offset_y = 0.0;
+    search.in_flight_query = None;
+    search.in_flight_started_at = None;
+}
+
 pub(super) fn sync_everything_tags(app: &mut ImageViewerApp) {
     let selection = if app.global_search.engine == SearchEngine::Everything
         && !app.global_search.query.is_empty()
@@ -145,7 +180,16 @@ pub(super) fn dispatch_if_due(search: &mut GlobalSearchState, ctx: &egui::Contex
     }
 
     search.clear_result_selection();
-    if search.uses_everything_regex()
+    if super::everything_list::try_start(search, ctx) {
+        return;
+    }
+    let source = search.engine.into();
+    dispatch_loaded(search, source);
+}
+
+pub(super) fn dispatch_loaded(search: &mut GlobalSearchState, source: SearchSource) {
+    if source == SearchSource::Everything
+        && search.uses_everything_regex()
         && matches!(search.result_source, Some(SearchSource::MttFallback(_)))
     {
         search.clear_transient_results();
@@ -168,7 +212,7 @@ pub(super) fn dispatch_if_due(search: &mut GlobalSearchState, ctx: &egui::Contex
     if let Err(error) = search.sender.send(GlobalSearchRequest::Search {
         query: search.query.clone(),
         mode: search.search_mode,
-        source: search.engine.into(),
+        source,
         offset: search.requested_offset,
         page: None,
         limit: search.requested_limit,
@@ -197,6 +241,8 @@ mod tests {
         let (_, responses) = std::sync::mpsc::channel();
         let mut search = GlobalSearchState::new(sender, responses);
         search.engine = SearchEngine::Everything;
+        // App tags keep Everything on the loaded list, filtered by the app.
+        search.tag_filter = GlobalSearchTagFilter::Any;
         search.query = "different".into();
         search.result_source = Some(SearchSource::Everything);
         search.scroll_offset_y = 120.0;
@@ -224,6 +270,30 @@ mod tests {
         search.time_out_search();
         assert!(search.results.is_empty());
         assert!(!search.refreshing_everything_results());
+    }
+
+    #[test]
+    fn everything_alone_serves_a_search_as_a_virtual_list() {
+        let (sender, requests) = std::sync::mpsc::channel();
+        let (_, responses) = std::sync::mpsc::channel();
+        let mut search = GlobalSearchState::new(sender, responses);
+        search.engine = SearchEngine::Everything;
+        search.query = "gi".into();
+
+        schedule_typed_query(&mut search, Instant::now());
+        dispatch_if_due(&mut search, &egui::Context::default());
+
+        assert!(search.everything_view.is_active());
+        assert_eq!(search.result_source, Some(SearchSource::Everything));
+        assert!(search.loading);
+        // The paged engine worker is not involved.
+        assert!(requests.try_recv().is_err());
+
+        search.engine = SearchEngine::Mtt;
+        schedule_typed_query(&mut search, Instant::now());
+        dispatch_if_due(&mut search, &egui::Context::default());
+        assert!(!search.everything_view.is_active());
+        assert!(requests.try_recv().is_ok());
     }
 
     #[test]

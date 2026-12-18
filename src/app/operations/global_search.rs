@@ -1,6 +1,7 @@
 use crate::app::folder_size_notice::FolderSizeNoticeEvent;
 use crate::app::global_search_state::{GlobalSearchInteractionTarget, GlobalSearchTagFilter};
 use crate::app::initial_indexing_notice::InitialIndexingNoticeEvent;
+use crate::app::navigation_state::SettingsSection;
 use crate::app::state::ImageViewerApp;
 use crate::infrastructure::app_state_db::PreferenceWriteOutcome;
 use crate::workers::global_search_worker::GlobalSearchRequest;
@@ -58,17 +59,11 @@ impl ImageViewerApp {
         self.global_search.last_scroll_offset_y = 0.0;
         self.global_search.session_total_indexed = 0;
         self.global_search.category = crate::app::global_search_state::GlobalSearchCategory::All;
-        self.global_search.drive_filter = None;
         self.global_search.sort_mode =
             crate::app::global_search_state::GlobalSearchSortMode::Relevance;
         self.global_search.sort_descending = false;
-        self.global_search.min_size_mb = None;
-        self.global_search.max_size_mb = None;
-        self.global_search.created_after = None;
-        self.global_search.created_before = None;
-        self.global_search.created_after_text.clear();
-        self.global_search.created_before_text.clear();
-        self.global_search.tag_filter = GlobalSearchTagFilter::All;
+        self.global_search.reset_advanced_filters();
+        crate::ui::global_search_overlay::reset_popups(&self.ui_ctx);
 
         self.sync_global_search_status_tracking();
         self.request_global_search_status_refresh();
@@ -85,6 +80,7 @@ impl ImageViewerApp {
         self.global_search.invalidate_search();
         self.global_search.release_transient_results();
         self.global_search.everything_tags = None;
+        self.global_search.everything_view.stop();
         self.global_search.clear_transient_caches();
         self.global_search.focus_request = false;
         self.global_search.rename_state = None;
@@ -232,8 +228,24 @@ impl ImageViewerApp {
         }
     }
 
+    /// Keeps the service status (and the list of drives with indexing off)
+    /// refreshing while the Indexing settings page is open.
+    pub(crate) fn sync_indexing_settings_status_tracking(&mut self) {
+        let open = self.navigation_state.show_settings_window
+            && self.navigation_state.active_settings_section == SettingsSection::Indexing;
+        if open != self.global_search.indexing_settings_open {
+            self.global_search.indexing_settings_open = open;
+            if open {
+                // A failure from an earlier visit is no longer news.
+                self.global_search.indexing_save.lock().error = None;
+            }
+            self.sync_global_search_status_tracking();
+        }
+    }
+
     fn sync_global_search_status_tracking(&self) {
         let active = self.global_search.active
+            || self.global_search.indexing_settings_open
             || self.initial_indexing_notice.is_tracking()
             || self.folder_size_notice.is_tracking();
         if let Err(error) = self

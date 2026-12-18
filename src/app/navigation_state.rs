@@ -51,6 +51,8 @@ impl ThemeMode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsSection {
     General,
+    FileBrowsing,
+    FileOperations,
     Appearance,
     Diagnostics,
     Graphics,
@@ -59,6 +61,7 @@ pub enum SettingsSection {
     ColorFilters,
     Themes,
     Organizer,
+    Indexing,
     VirtualDrives,
     About,
 }

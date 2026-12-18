@@ -30,7 +30,7 @@ impl Instance {
         HWND(self.window as *mut _)
     }
 
-    fn current(self) -> bool {
+    pub(super) fn current(self) -> bool {
         window_pid(self.hwnd()) == Some(self.pid)
     }
 
@@ -213,7 +213,7 @@ impl ReplyWindow {
         instance: Instance,
         query: SearchPattern<'_>,
         offset: u32,
-        created: bool,
+        fields: protocol::Fields,
         deadline: Instant,
         cancelled: &impl Fn() -> bool,
     ) -> Result<protocol::Batch, Interrupted> {
@@ -223,9 +223,15 @@ impl ReplyWindow {
             self.batch_size.max(protocol::BATCH_SIZE * 4)
         };
         loop {
-            if let Some(batch) =
-                self.request_batch(instance, query, offset, count, created, deadline, cancelled)?
-            {
+            if let Some(batch) = self.request_batch(
+                instance,
+                query,
+                (offset, count),
+                fields,
+                protocol::Sort::NameAscending,
+                deadline,
+                cancelled,
+            )? {
                 return Ok(batch);
             }
             if count == 1 {
@@ -235,23 +241,53 @@ impl ReplyWindow {
         }
     }
 
+    /// Exactly the `count` results from `offset` in `sort` order: the rows a
+    /// scrolled list shows. A reply too large for one message is an error.
     #[allow(clippy::too_many_arguments)]
-    fn request_batch(
+    pub(super) fn window(
         &self,
         instance: Instance,
         query: SearchPattern<'_>,
         offset: u32,
         count: u32,
-        created: bool,
+        fields: protocol::Fields,
+        sort: protocol::Sort,
+        deadline: Instant,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<protocol::Batch, Interrupted> {
+        self.request_batch(
+            instance,
+            query,
+            (offset, count),
+            fields,
+            sort,
+            deadline,
+            cancelled,
+        )?
+        .ok_or_else(|| Unavailable::Unresponsive.into())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn request_batch(
+        &self,
+        instance: Instance,
+        query: SearchPattern<'_>,
+        (offset, count): (u32, u32),
+        fields: protocol::Fields,
+        sort: protocol::Sort,
         deadline: Instant,
         cancelled: &impl Fn() -> bool,
     ) -> Result<Option<protocol::Batch>, Interrupted> {
         static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+        if cancelled() {
+            return Err(Interrupted::Cancelled);
+        }
         if !instance.current() {
             return Err(Unavailable::Missing.into());
         }
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let bytes = protocol::encode_query(self.handle.0 as u32, id, query, offset, count, created);
+        let bytes =
+            protocol::encode_query(self.handle.0 as u32, id, query, offset, count, fields, sort);
         let data = COPYDATASTRUCT {
             dwData: protocol::QUERY2_W,
             cbData: bytes.len() as u32,
@@ -271,6 +307,9 @@ impl ReplyWindow {
                 LPARAM(&data as *const _ as isize),
                 deadline,
             );
+            if cancelled() {
+                return Err(Interrupted::Cancelled);
+            }
             match sent {
                 Some(1) => {}
                 Some(_) => return Err(Unavailable::Missing.into()),
@@ -291,8 +330,11 @@ impl ReplyWindow {
                     return Ok(None);
                 }
                 if let Some(bytes) = bytes {
-                    let batch = protocol::decode_batch(&bytes, offset, count, created)
+                    let batch = protocol::decode_batch(&bytes, offset, count, fields, sort)
                         .ok_or(Unavailable::Unresponsive)?;
+                    if cancelled() {
+                        return Err(Interrupted::Cancelled);
+                    }
                     if batch.entries.is_empty() {
                         instance.ensure_loaded(deadline)?;
                     }

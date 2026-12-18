@@ -324,6 +324,10 @@ impl eframe::App for ImageViewerApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         crate::ui::tab_drag_preview::paint_root_background(ui);
+        // Properties windows are separate viewports: keep them alive (and
+        // serve their requests) even while the main window is minimized.
+        self.process_properties_requests();
+        crate::ui::components::properties_window::render(self, ui.ctx());
         if is_minimized_for_updates(
             self.layout.saved_is_minimized,
             layout_phase() == WindowLayoutPhase::Minimized,
@@ -712,6 +716,8 @@ impl eframe::App for ImageViewerApp {
         // app::input::handle_resize_borders(self, ctx);
 
         // 12. Settings window
+        self.sync_indexing_settings_status_tracking();
+        self.sync_folder_size_availability();
         if self.navigation_state.show_settings_window {
             let output = crate::ui::components::settings_window::render_settings_window(
                 ctx,
@@ -806,6 +812,8 @@ impl eframe::App for ImageViewerApp {
         if self.cleanup_state.phase != crate::domain::cleanup::CleanupPhase::Idle {
             crate::ui::components::cleanup_modal::render_cleanup_modal(self, ctx);
         }
+        // Recycle Bin check and repair (scan → review → recover or delete)
+        crate::ui::components::recycle_bin_repair_modal::render_recycle_bin_repair_modal(self, ctx);
         // A cleanup run owns the window: never keep an item drag alive under it.
         if self.cleanup_state.is_active() && self.is_item_dragging {
             self.cancel_item_drag();

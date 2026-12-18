@@ -255,7 +255,7 @@ impl ImageViewerApp {
     pub fn show_properties_for_idx(&mut self, idx: Option<usize>) {
         // L-12: into_owned() converts Cow<[PathBuf]> to Vec<PathBuf>
         let paths: Vec<PathBuf> = self.context_target_paths(idx).into_owned();
-        self.show_properties_for_paths(paths);
+        self.open_properties(paths);
     }
 
     pub(crate) fn show_properties_for_paths(&mut self, paths: Vec<PathBuf>) {
@@ -290,45 +290,7 @@ impl ImageViewerApp {
         }
 
         match file_operations::create_new_folder(base_path) {
-            Ok(full_path) => {
-                let current_path = Path::new(&self.navigation_state.current_path);
-                if base_path == current_path {
-                    let new_folder_name = full_path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string();
-
-                    // Immediately create the focused-column entry to allow renaming.
-                    let new_item = FileEntry::from_path(full_path.clone(), true);
-                    self.all_items_mut().push(new_item);
-                    self.filter_items();
-
-                    if let Some(idx) = self.items.iter().position(|i| i.path == full_path) {
-                        self.selected_item = Some(idx);
-                        self.selected_file = Some(self.items[idx].clone());
-                        self.renaming_state = Some((full_path.clone(), new_folder_name));
-                        self.focus_rename = true;
-                        self.scroll_to_selected = true;
-                    }
-                }
-
-                if let Some(parent) = full_path.parent() {
-                    self.directory_dirty_registry.mark_dirty(parent);
-                    self.directory_cache.invalidate(&parent.to_path_buf());
-                    self.invalidate_panel_tab_snapshots_for_path(parent);
-                    if let Some(directory_index) = &self.directory_index {
-                        let _ = directory_index.invalidate(parent);
-                    }
-                    self.miller_columns.invalidate(parent);
-                    if let Some(snapshot) = self.dual_panel_inactive_state.as_mut() {
-                        snapshot.miller_columns.invalidate(parent);
-                    }
-                }
-                self.invalidate_panel_tab_snapshots_for_path(&full_path);
-
-                self.ui_ctx.request_repaint();
-            }
+            Ok(full_path) => self.show_created_item(&full_path, true),
             Err(e) => {
                 log::error!("Erro ao criar pasta: {}", e);
                 self.notifications.warning(
@@ -337,6 +299,49 @@ impl ImageViewerApp {
                 );
             }
         }
+    }
+
+    /// Shows an item this app just created: in the open folder it is listed
+    /// at once, selected and put in rename mode; every cache of its folder is
+    /// invalidated either way.
+    pub(crate) fn show_created_item(&mut self, full_path: &Path, is_dir: bool) {
+        let Some(parent) = full_path.parent() else {
+            return;
+        };
+        if parent == Path::new(&self.navigation_state.current_path) {
+            let name = full_path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+
+            // Immediately create the focused-column entry to allow renaming.
+            self.all_items_mut()
+                .push(FileEntry::from_path(full_path.to_path_buf(), is_dir));
+            self.filter_items();
+
+            if let Some(idx) = self.items.iter().position(|i| i.path == full_path) {
+                self.selected_item = Some(idx);
+                self.selected_file = Some(self.items[idx].clone());
+                self.renaming_state = Some((full_path.to_path_buf(), name));
+                self.focus_rename = true;
+                self.scroll_to_selected = true;
+            }
+        }
+
+        self.directory_dirty_registry.mark_dirty(parent);
+        self.directory_cache.invalidate(&parent.to_path_buf());
+        self.invalidate_panel_tab_snapshots_for_path(parent);
+        if let Some(directory_index) = &self.directory_index {
+            let _ = directory_index.invalidate(parent);
+        }
+        self.miller_columns.invalidate(parent);
+        if let Some(snapshot) = self.dual_panel_inactive_state.as_mut() {
+            snapshot.miller_columns.invalidate(parent);
+        }
+        self.invalidate_panel_tab_snapshots_for_path(full_path);
+
+        self.ui_ctx.request_repaint();
     }
 
     pub fn can_rename_item(&self, idx: usize) -> bool {
@@ -501,34 +506,26 @@ impl ImageViewerApp {
     }
 
     /// Applies the current `batch_rename_state`, sending one aggregate rename
-    /// request for all non-conflicting files to the background worker.
-    pub fn apply_batch_rename(&mut self) {
-        let Some(state): Option<crate::app::batch_rename::BatchRenameState> =
-            self.batch_rename_state.take()
-        else {
-            return;
-        };
-
-        // Text-buffer mode goes through the cycle-safe plan from `config_vim`
-        // instead of the worker's template renamer.
-        if state.uses_buffer() {
-            self.apply_buffer_rename(state);
-            return;
+    /// request for all eligible files to the background worker.
+    pub fn apply_batch_rename(&mut self, preview: Vec<crate::app::batch_rename::PreviewRow>) {
+        // Vim-буфер: имена уже прочитаны из редактора, preview тут не применим.
+        if let Some(state) = self.batch_rename_state.take() {
+            if state.uses_buffer() {
+                self.apply_buffer_rename(state);
+                return;
+            }
+            self.batch_rename_state = Some(state);
         }
-
-        let preview = state.compute_preview();
+        self.batch_rename_state = None;
         let hwnd = self.shell_op_hwnd();
         let renames: Vec<(PathBuf, String)> = preview
             .into_iter()
             .filter(|row| {
-                !row.conflict
+                row.status == crate::app::batch_rename::PreviewStatus::Ready
                     && !self.path_is_network_operation_root(&row.source)
                     && !crate::domain::file_entry::is_path_inside_existing_archive_file(&row.source)
             })
-            .map(|row| {
-                let name = self.network_location_rename_filename(&row.source, row.new_name);
-                (row.source, name)
-            })
+            .map(|row| (row.source, row.new_name))
             .collect();
 
         if renames.is_empty() {

@@ -10,14 +10,20 @@ use std::time::{Duration, Instant};
 const INVALIDATION_EPOCH_PRUNE_INTERVAL: Duration = Duration::from_secs(2);
 const INVALIDATION_EPOCH_PRUNE_THRESHOLD: usize = 1_024;
 const FOLDER_SIZE_FAILURE_RETRY_DELAY: Duration = Duration::from_secs(30);
+/// Retry delay of a folder the service could not answer right now (busy,
+/// preparing, catching up). It is shown as still calculating meanwhile.
+const FOLDER_SIZE_SERVICE_RETRY_DELAY: Duration = Duration::from_secs(3);
 const FOLDER_SIZE_REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
 pub(crate) const PANEL_STALE_REVALIDATION_DELAY: Duration = Duration::from_secs(3);
 
 mod batch;
 mod content_probe;
 mod panel;
+mod panel_wait_trace;
 pub use content_probe::{DisplayFolderSize, PendingContentProbe};
+pub use panel_wait_trace::{PanelSizeDisplay, PanelWaitTrace};
 mod revalidation;
+pub(crate) use revalidation::volume_root;
 pub use revalidation::PendingFolderSizeRevalidation;
 mod sorting;
 pub use sorting::SizeSortingState;
@@ -86,6 +92,9 @@ pub enum FolderSizeMessage {
         folder_path: PathBuf,
         request_epoch: u64,
         request_id: u64,
+        /// The service could not answer right now but is expected to within
+        /// seconds: shown as still calculating and asked again soon.
+        retry_soon: bool,
     },
 }
 
@@ -136,9 +145,14 @@ pub struct FolderSizeState {
     pub active_requests: HashMap<PathBuf, ActiveFolderSizeRequest>,
     pub next_request_id: u64,
     pub failed_until: HashMap<PathBuf, Instant>,
+    /// Paths in `failed_until` only because the service could not answer:
+    /// they retry soon and are not shown as unavailable.
+    pub service_failures: FxHashSet<PathBuf>,
     /// Last complete values shown in the details panel after invalidation.
     pub panel_stale_cache: LruCache<PathBuf, FolderContentSummary>,
     pub panel_deferred_revalidation: HashMap<PathBuf, Instant>,
+    /// Diagnostics: how long the panel showed "calculating", and why.
+    pub panel_wait_trace: PanelWaitTrace,
 
     // ── Batch worker for list-view folder sizes ──
     /// Sender for background batch requests.
@@ -154,6 +168,9 @@ pub struct FolderSizeState {
     /// Display-only partial totals, never used as completed sizes.
     pub batch_progress: HashMap<PathBuf, u64>,
     pub batch_request_epochs: HashMap<PathBuf, u64>,
+    /// When the measurement in flight for a folder was requested: changes
+    /// after that moment may be missing from its result.
+    pub size_request_started: HashMap<PathBuf, Instant>,
     /// Dedicated LRU cache for list-view folder sizes (larger capacity).
     pub batch_cache: LruCache<PathBuf, u64>,
     /// Last confirmed totals, display only; survive invalidation and partial scans.
@@ -209,6 +226,14 @@ impl FolderSizeState {
         }
 
         self.clear_failure(&folder_path);
+        // A list request already running was sent earlier: keep its time.
+        if self.is_batch_request_in_flight(&folder_path) {
+            self.size_request_started
+                .entry(folder_path.clone())
+                .or_insert(now);
+        } else {
+            self.size_request_started.insert(folder_path.clone(), now);
+        }
         // The preview now owns the displayed progress for this folder.
         self.batch_progress.remove(&folder_path);
         self.loading.insert(folder_path.clone());
@@ -288,12 +313,24 @@ impl FolderSizeState {
 
     pub fn clear_failure(&mut self, folder_path: &PathBuf) {
         self.failed_until.remove(folder_path);
+        self.service_failures.remove(folder_path);
     }
 
     pub fn record_failure(&mut self, folder_path: PathBuf, now: Instant) {
         self.reschedule_panel_revalidation_if_stale(&folder_path, now);
+        self.service_failures.remove(&folder_path);
         self.failed_until
             .insert(folder_path, now + FOLDER_SIZE_FAILURE_RETRY_DELAY);
+    }
+
+    /// The service could not answer for the folder right now: it is asked
+    /// again after the returned delay and shown as still calculating.
+    pub fn record_service_failure(&mut self, folder_path: PathBuf, now: Instant) -> Duration {
+        self.reschedule_panel_revalidation_if_stale(&folder_path, now);
+        self.failed_until
+            .insert(folder_path.clone(), now + FOLDER_SIZE_SERVICE_RETRY_DELAY);
+        self.service_failures.insert(folder_path);
+        FOLDER_SIZE_SERVICE_RETRY_DELAY
     }
 
     pub fn is_failure_active(&mut self, folder_path: &PathBuf, now: Instant) -> bool {
@@ -301,10 +338,17 @@ impl FolderSizeState {
             Some(deadline) if deadline > now => true,
             Some(_) => {
                 self.failed_until.remove(folder_path);
+                self.service_failures.remove(folder_path);
                 false
             }
             None => false,
         }
+    }
+
+    /// A failure to show as unavailable, not one where the service only
+    /// could not answer yet.
+    pub fn is_failure_shown(&mut self, folder_path: &PathBuf, now: Instant) -> bool {
+        self.is_failure_active(folder_path, now) && !self.service_failures.contains(folder_path)
     }
 
     /// Cancel all pending batch work and drain stale results.
@@ -345,6 +389,7 @@ impl FolderSizeState {
         self.batch_loading.clear();
         self.batch_progress.clear();
         self.batch_request_epochs.clear();
+        self.size_request_started.clear();
         // A new folder starts every retry from the shortest delay.
         self.batch_failure_attempts.clear();
 
@@ -368,7 +413,7 @@ impl FolderSizeState {
     }
 
     pub fn should_prune_invalidation_epochs(&self, now: Instant) -> bool {
-        !self.batch_invalidation_epoch.is_empty()
+        (!self.batch_invalidation_epoch.is_empty() || !self.size_request_started.is_empty())
             && (self.batch_invalidation_epoch.len() > INVALIDATION_EPOCH_PRUNE_THRESHOLD
                 || now.duration_since(self.batch_invalidation_last_prune)
                     >= INVALIDATION_EPOCH_PRUNE_INTERVAL)
@@ -384,6 +429,8 @@ impl FolderSizeState {
         let batch_cache = &self.batch_cache;
         let pending_revalidation = &self.pending_revalidation;
 
+        self.size_request_started
+            .retain(|path, _| loading.contains(path) || batch_loading.contains(path));
         self.batch_invalidation_epoch.retain(|path, _| {
             loading.contains(path)
                 || active_requests.contains_key(path)

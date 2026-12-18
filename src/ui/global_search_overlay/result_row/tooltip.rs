@@ -1,5 +1,7 @@
 use crate::app::global_search_state::TooltipRequest;
 use crate::app::state::ImageViewerApp;
+use crate::ui::components::settings_ui::SettingsIcon;
+use crate::ui::views::file_tooltip::{self, MetaIcon, MetaRow};
 use eframe::egui;
 use rust_i18n::t;
 
@@ -19,6 +21,7 @@ pub(super) fn render(
     size: u64,
     file_type: &str,
     tag_ids: &[i64],
+    icon: Option<&egui::TextureHandle>,
     enabled: bool,
 ) {
     let hover_id = egui::Id::new("global_search_hover_start").with(full_path);
@@ -45,99 +48,51 @@ pub(super) fn render(
         return;
     }
 
-    let modified_ts = resolve_modified_timestamp(app, source_index, full_path);
-    let size_text = actions::resolve_result_size(app, full_path, is_directory, size)
-        .map(crate::infrastructure::windows::format_size);
-    let thumbnail = resolve_thumbnail(app, full_path, is_directory);
-    let Some(mouse_pos) = ui.input(|input| input.pointer.hover_pos()) else {
-        return;
+    let dates = app
+        .global_search
+        .tooltip_timestamps(source_index, full_path);
+    let size_text = if is_directory {
+        None
+    } else {
+        actions::resolve_result_size(app, full_path, is_directory, size)
+            .map(crate::infrastructure::windows::format_size)
     };
-
-    let tooltip_id = response.id.with("tooltip");
-    let tooltip_layer = egui::LayerId::new(egui::Order::Tooltip, tooltip_id);
-    let tooltip_response =
-        crate::ui::video_overlay::without_shadow_if_needed(ui.ctx(), tooltip_id, || {
-            egui::Tooltip::always_open(ui.ctx().clone(), tooltip_layer, response.id, mouse_pos)
-                .show(|ui: &mut egui::Ui| {
-                    ui.set_max_width(300.0);
-                    ui.vertical(|ui| {
-                        crate::ui::views::file_tooltip::header(ui, result_name);
-                        crate::ui::views::file_tooltip::media_preview_from_option(
-                            ui,
-                            thumbnail.as_ref(),
-                        );
-                        crate::ui::views::file_tooltip::info_row(
-                            ui,
-                            &t!("file_info.type"),
-                            file_type,
-                        );
-                        if !is_directory {
-                            crate::ui::views::file_tooltip::info_row(
-                                ui,
-                                &t!("file_info.size"),
-                                size_text.as_deref().unwrap_or("-"),
-                            );
-                        }
-                        crate::ui::views::file_tooltip::info_row(
-                            ui,
-                            &t!("file_info.date_modified"),
-                            &crate::infrastructure::windows::format_date(modified_ts),
-                        );
-                        if let Some(created_ts) =
-                            app.global_search.created_ts_for_index(source_index)
-                        {
-                            crate::ui::views::file_tooltip::info_row(
-                                ui,
-                                &t!("file_info.date_created"),
-                                &crate::infrastructure::windows::format_date(created_ts),
-                            );
-                        }
-                        render_tags(ui, app, tag_ids);
-                    });
-                })
-        });
-    if let Some(tooltip_response) = tooltip_response {
-        crate::ui::video_overlay::register_rect(
-            ui.ctx(),
-            tooltip_id,
-            tooltip_response.response.rect,
-        );
+    // Result rows draw icons only, so an available thumbnail is never redundant.
+    let thumbnail =
+        file_tooltip::tooltip_thumbnail(false, || resolve_thumbnail(app, full_path, is_directory));
+    let mut rows = vec![MetaRow::new(
+        Some(MetaIcon::Modified),
+        &t!("file_info.date_modified"),
+        crate::infrastructure::windows::format_date(dates.modified),
+    )];
+    if let Some(created_ts) = dates.created {
+        rows.push(MetaRow::new(
+            Some(MetaIcon::Created),
+            &t!("file_info.date_created"),
+            crate::infrastructure::windows::format_date(created_ts),
+        ));
     }
-}
-
-fn resolve_modified_timestamp(
-    app: &mut ImageViewerApp,
-    source_index: usize,
-    full_path: &str,
-) -> u64 {
-    if let Some(&cached_ts) = app.global_search.metadata_cache.get(full_path) {
-        return cached_ts;
-    }
-    if let Some(cached_ts) = app.global_search.sort_modified_ts_for_index(source_index) {
-        return cached_ts;
-    }
-    if app
-        .global_search
-        .attach_tooltip_to_sort_metadata_request(full_path)
-    {
-        return 0;
-    }
-    if app
-        .global_search
-        .tooltip_metadata_inflight
-        .contains(full_path)
-    {
-        return 0;
-    }
-
-    app.global_search
-        .tooltip_metadata_inflight
-        .insert(full_path.to_string());
-    let _ = app
-        .global_search
-        .tooltip_sender
-        .send(TooltipRequest::Metadata(full_path.to_string()));
-    0
+    // The row truncates the folder; the card shows it whole.
+    let location = std::path::Path::new(full_path)
+        .parent()
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .filter(|folder| !folder.is_empty());
+    let card = file_tooltip::HoverCard {
+        name: std::borrow::Cow::Borrowed(result_name),
+        icon,
+        fallback_icon: if is_directory {
+            SettingsIcon::Folder
+        } else {
+            SettingsIcon::File
+        },
+        kind: file_type.to_string(),
+        size: size_text,
+        thumbnail: thumbnail.as_ref(),
+        location,
+        rows,
+        tags: file_tooltip::resolve_tags(tag_ids, &app.tag_definitions),
+    };
+    file_tooltip::show(ui, response.id, &card);
 }
 
 fn resolve_thumbnail(
@@ -145,7 +100,7 @@ fn resolve_thumbnail(
     full_path: &str,
     is_directory: bool,
 ) -> Option<egui::TextureHandle> {
-    if is_directory {
+    if is_directory || !app.show_thumbnails {
         return None;
     }
     let path = std::path::PathBuf::from(full_path);
@@ -177,46 +132,4 @@ fn resolve_thumbnail(
         .tooltip_sender
         .send(TooltipRequest::Thumbnail(full_path.to_string()));
     None
-}
-
-fn render_tags(ui: &mut egui::Ui, app: &ImageViewerApp, tag_ids: &[i64]) {
-    if tag_ids.is_empty() {
-        return;
-    }
-    ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(
-            egui::vec2(110.0, 18.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.label(
-                    egui::RichText::new(if tag_ids.len() == 1 {
-                        t!("file_info.tag")
-                    } else {
-                        t!("file_info.tags")
-                    })
-                    .size(12.0)
-                    .color(crate::ui::theme::secondary_text_color(ui.ctx())),
-                );
-            },
-        );
-        for tag_id in tag_ids {
-            if let Some(tag) = app.tag_definitions.get(tag_id) {
-                let (tag_icon_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-                crate::ui::tag_icon::paint_filled(
-                    ui.painter(),
-                    tag_icon_rect.center(),
-                    9.0,
-                    tag.color.to_color32(),
-                );
-                ui.add_space(2.0);
-                ui.label(
-                    egui::RichText::new(tag.name.clone())
-                        .size(12.0)
-                        .color(crate::ui::theme::text_color(ui.ctx())),
-                );
-                ui.add_space(6.0);
-            }
-        }
-    });
 }

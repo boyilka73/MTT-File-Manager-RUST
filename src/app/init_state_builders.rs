@@ -41,6 +41,9 @@ pub(in crate::app) fn build_layout_state(
         settings_window_geometry: super::settings_window_geometry::SettingsWindowGeometry::load(
             app_state_db,
         ),
+        properties_window_size: app_state_db
+            .get_preference(super::properties::SIZE_PREFERENCE_KEY)
+            .and_then(|value| serde_json::from_str(&value).ok()),
         sidebar_left_width,
         sidebar_right_width,
         list_col_name_width: load_width_pref(app_state_db, "list_col_name_width", 300.0),
@@ -166,6 +169,8 @@ pub(in crate::app) fn build_folder_size_state(
         active_requests: std::collections::HashMap::new(),
         next_request_id: 0,
         failed_until: std::collections::HashMap::new(),
+        service_failures: Default::default(),
+        panel_wait_trace: Default::default(),
         panel_stale_cache: LruCache::new(
             NonZeroUsize::new(64).unwrap_or(std::num::NonZeroUsize::MIN),
         ),
@@ -177,6 +182,7 @@ pub(in crate::app) fn build_folder_size_state(
         batch_loading: FxHashSet::default(),
         batch_progress: Default::default(),
         batch_request_epochs: Default::default(),
+        size_request_started: Default::default(),
         batch_cache: LruCache::new(
             NonZeroUsize::new(2000).unwrap_or(std::num::NonZeroUsize::MIN),
         ),

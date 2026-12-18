@@ -232,25 +232,26 @@ impl ImageViewerApp {
                 .remove(folder_path);
         }
 
-        let preview_requests: Vec<_> = if self.uses_conservative_folder_preview_policy() {
-            // Avoid a background composition burst. Visible slots request previews
-            // on demand so work remains bounded as large folder/tag views load.
-            Vec::new()
-        } else {
-            cover_updates
-                .iter()
-                .filter_map(|(folder_path, cover_opt)| {
-                    let cover_path = cover_opt.as_ref()?;
-                    if self.cache_manager.has_folder_preview(folder_path)
-                        || self.cache_manager.is_folder_preview_loading(folder_path)
-                        || !self.is_folder_preview_result_relevant(folder_path)
-                    {
-                        return None;
-                    }
-                    Some((folder_path.clone(), cover_path.clone()))
-                })
-                .collect()
-        };
+        let preview_requests: Vec<_> =
+            if !self.show_folder_previews || self.uses_conservative_folder_preview_policy() {
+                // Avoid a background composition burst. Visible slots request previews
+                // on demand so work remains bounded as large folder/tag views load.
+                Vec::new()
+            } else {
+                cover_updates
+                    .iter()
+                    .filter_map(|(folder_path, cover_opt)| {
+                        let cover_path = cover_opt.as_ref()?;
+                        if self.cache_manager.has_folder_preview(folder_path)
+                            || self.cache_manager.is_folder_preview_loading(folder_path)
+                            || !self.is_folder_preview_result_relevant(folder_path)
+                        {
+                            return None;
+                        }
+                        Some((folder_path.clone(), cover_path.clone()))
+                    })
+                    .collect()
+            };
 
         for (folder_path, cover_path) in preview_requests {
             if !self
@@ -891,6 +892,7 @@ impl ImageViewerApp {
                     folder_path,
                     request_epoch,
                     request_id,
+                    ..
                 } => (folder_path, *request_epoch, *request_id, true),
             };
             if !self
@@ -910,6 +912,14 @@ impl ImageViewerApp {
                 || self.folder_size_state.delete_activity.affects(message_path)
             {
                 if terminal {
+                    if matches!(
+                        msg,
+                        crate::app::folder_size_state::FolderSizeMessage::Complete { .. }
+                    ) {
+                        self.folder_size_state
+                            .panel_wait_trace
+                            .note_discarded(message_path);
+                    }
                     self.folder_size_state
                         .finish_request(message_path, request_id);
                     self.folder_size_state.cache.pop(message_path);
@@ -952,6 +962,15 @@ impl ImageViewerApp {
                         .or_insert(0) += 1;
                     self.folder_size_state
                         .cache_completed_folder_size(folder_path.clone(), summary.total_size);
+                    // The service answers again for this volume: folders the
+                    // list parked after a service failure need not wait out
+                    // their backoff.
+                    if self
+                        .folder_size_state
+                        .retry_parked_failures_on_volume(&folder_path, Instant::now())
+                    {
+                        self.ui_ctx.request_repaint();
+                    }
                     self.folder_size_state.cache.put(folder_path, summary);
                     received_any = true;
                 }
@@ -974,6 +993,7 @@ impl ImageViewerApp {
                     folder_path,
                     request_epoch: _,
                     request_id,
+                    retry_soon,
                 } => {
                     progress_updates.remove(&folder_path);
                     self.folder_size_state
@@ -981,8 +1001,17 @@ impl ImageViewerApp {
                     self.folder_size_state.cache.pop(&folder_path);
                     self.folder_size_state
                         .invalidate_calculated_folder_size(&folder_path);
-                    self.folder_size_state
-                        .record_failure(folder_path, Instant::now());
+                    if retry_soon {
+                        // Still "calculating": the panel asks again soon.
+                        let delay = self
+                            .folder_size_state
+                            .record_service_failure(folder_path, Instant::now());
+                        self.ui_ctx
+                            .request_repaint_after(delay + Duration::from_millis(25));
+                    } else {
+                        self.folder_size_state
+                            .record_failure(folder_path, Instant::now());
+                    }
                     received_any = true;
                 }
             }

@@ -272,6 +272,7 @@ pub fn track_window_state(app: &mut ImageViewerApp, ctx: &egui::Context) {
 
         restored_from_background = true;
         app.request_current_folder_liveness_probe("window focus restored");
+        app.reload_folder_size_policy();
         // Run on a background thread to avoid blocking the UI on a cold
         // NTFS cache (one stat per item in every open tag view).
         app.spawn_purge_missing_tag_views();
@@ -464,6 +465,9 @@ fn flush_opengl_gpu_textures_for_reupload(app: &mut ImageViewerApp, reason: &str
 }
 
 pub fn handle_exit(app: &mut ImageViewerApp) {
+    if let Some(size) = app.properties_windows.close_all() {
+        app.layout.properties_window_size = Some(crate::app::properties::clamp_size(size));
+    }
     let exit_order =
         crate::infrastructure::windows::system_tray::session_exit::individual_close_order();
     if let Some(hwnd) = app.native_hwnd {

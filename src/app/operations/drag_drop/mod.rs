@@ -97,14 +97,19 @@ impl ImageViewerApp {
             .cloned();
         self.drag_icon_cache = if let Some(ref primary) = primary_item {
             if primary.drive_info.is_some() {
-                self.item_icon_loader
-                    .get_or_load_drive_icon(&ui_ctx, &primary.path.to_string_lossy())
+                self.item_icon_loader.get_or_load_drive_icon(
+                    &ui_ctx,
+                    crate::domain::icon_area::IconArea::ListPlaces,
+                    &primary.path.to_string_lossy(),
+                )
             } else if primary.is_dir && !primary.is_archive() {
                 let from_loader =
                     self.item_icon_loader
                         .get_or_load_icon(&ui_ctx, &primary.path, true, true);
                 from_loader.or_else(|| self.cache_manager.folder_icon_texture.clone())
-            } else if primary.is_media() {
+            } else if primary.is_media() && self.show_thumbnails {
+                // Textures loaded before thumbnails were switched off stay
+                // cached; the drag image follows the switch like the grid.
                 let from_cache = self.cache_manager.texture_cache.get(&primary.path).cloned();
                 from_cache.or_else(|| {
                     self.item_icon_loader

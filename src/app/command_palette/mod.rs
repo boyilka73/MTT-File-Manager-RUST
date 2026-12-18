@@ -16,8 +16,20 @@ pub(crate) struct CommandPaletteState {
     pub query: String,
     pub selected: usize,
     pub request_focus: bool,
+    pub search_composing: bool,
     pub reveal_selected: bool,
     pub pointer_position: Option<egui::Pos2>,
+    pub category: Option<&'static str>,
+    pub available_only: bool,
+    pub selected_command: Option<catalog::Command>,
+    pub details_hidden: bool,
+    pub described: Option<catalog::Command>,
+    pub results: search::Results,
+    /// The multiple-instances setting, read once per opening: it lives in the database.
+    /// A pending transfer needs no check here, since it blocks the palette itself.
+    pub multiple_instances_allowed: bool,
+    /// Current drive root when it hosts cleanup categories; resolved once per opening.
+    pub cleanup_drive: Option<std::path::PathBuf>,
     previous_focus: Option<egui::Id>,
 }
 
@@ -26,6 +38,8 @@ impl CommandPaletteState {
         *self = Self {
             active: true,
             request_focus: true,
+            reveal_selected: true,
+            details_hidden: self.details_hidden,
             previous_focus,
             ..Self::default()
         };
@@ -35,7 +49,7 @@ impl CommandPaletteState {
         if let Some(id) = self.previous_focus.take() {
             ctx.memory_mut(|memory| memory.request_focus(id));
         } else {
-            ctx.memory_mut(|memory| memory.surrender_focus(crate::ui::command_palette::input_id()));
+            crate::ui::command_palette::surrender_focus(ctx);
         }
         self.active = false;
         self.query.clear();
@@ -56,6 +70,13 @@ impl CommandPaletteState {
 }
 
 impl ImageViewerApp {
+    pub(crate) fn open_command_palette(&mut self, previous_focus: Option<egui::Id>) {
+        self.command_palette.open(previous_focus);
+        self.command_palette.multiple_instances_allowed = self.multiple_instances_allowed();
+        self.command_palette.cleanup_drive = disk_analysis::current_drive_root(self)
+            .filter(|root| Self::drive_has_cleanup_roots(root));
+    }
+
     pub(crate) fn can_open_command_palette(&self, ctx: &egui::Context) -> bool {
         !self.command_palette_blocked()
             && !ctx.egui_wants_keyboard_input()

@@ -18,8 +18,9 @@ const MINIMIZED_POSITION: i32 = -32000;
 /// Owner `WM_WINDOWPOSCHANGING`, before the change is applied. A new size
 /// (live resize, maximize/restore) hosts its surfaces as children. Outside a
 /// modal size/move loop the transition ends once the owner settles; inside
-/// one, `WM_EXITSIZEMOVE` schedules the end. Minimizing needs nothing: the
-/// surfaces hide with the owner.
+/// one, `WM_EXITSIZEMOVE` schedules the end. Minimizing and restoring are not
+/// size changes here: the surface is already hosted as a child while the
+/// owner is minimized (see `minimize`).
 pub fn on_owner_pos_changing(owner: HWND, window_pos: &WINDOWPOS, in_size_move: bool) {
     if !resizes(owner, window_pos) {
         return;
@@ -69,6 +70,7 @@ pub fn end_size_transition(owner: HWND, in_size_move: bool) {
 fn resizes(owner: HWND, window_pos: &WINDOWPOS) -> bool {
     if window_pos.flags.contains(SWP_NOSIZE)
         || (window_pos.x, window_pos.y) == (MINIMIZED_POSITION, MINIMIZED_POSITION)
+        || unsafe { IsIconic(owner) }.as_bool()
     {
         return false;
     }

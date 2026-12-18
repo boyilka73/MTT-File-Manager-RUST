@@ -109,11 +109,16 @@ pub enum GlobalSearchResponse {
     },
     /// Service availability status.
     Status {
+        /// The service answers, or this app's own index has items.
         available: bool,
+        /// The service itself answers.
+        service_available: bool,
         total_indexed: u64,
         session_total_indexed: u64,
         indexing_in_progress: bool,
         volumes: Vec<VolumeStatus>,
+        /// Drives indexed by this app because the service cannot see them.
+        session_volumes: Vec<crate::infrastructure::user_session_search::SessionVolumeStatus>,
     },
     /// Error message.
     Error {
@@ -183,7 +188,7 @@ fn status_poll_interval(
     Some(
         if !service_available || recovering {
             std::time::Duration::from_millis(OFFLINE_STATUS_POLL_MS)
-        } else if volumes.is_empty()
+        } else if (volumes.is_empty() && !crate::infrastructure::indexing_drives::indexes_nothing())
             || volumes.iter().any(|volume| {
                 volume_is_actively_scanning(volume) || volume_is_preparing_folder_sizes(volume)
             })
@@ -225,6 +230,21 @@ fn should_load_exact_total_matches(pattern: SearchPattern<'_>) -> bool {
     match pattern.mode {
         SearchMode::Text => pattern.text.chars().count() >= MIN_QUERY_LEN_FOR_EXACT_TOTAL_COUNT,
         SearchMode::Regex => !pattern.is_empty(),
+    }
+}
+
+/// Reads the drives with indexing off. Warns once per failure streak: the
+/// status poll repeats every second, and an older service never answers.
+fn refresh_indexing_drives() {
+    static FAILING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    match crate::infrastructure::indexing_drives::refresh_from_service() {
+        Ok(()) => FAILING.store(false, std::sync::atomic::Ordering::Relaxed),
+        Err(error) if FAILING.swap(true, std::sync::atomic::Ordering::Relaxed) => {
+            log::debug!("[GLOBAL-SEARCH] Indexing drive list refresh failed: {error}");
+        }
+        Err(error) => {
+            log::warn!("[GLOBAL-SEARCH] Indexing drive list refresh failed: {error}");
+        }
     }
 }
 
@@ -271,6 +291,7 @@ fn refresh_and_send_status(
             *last_known_total_indexed = status.total_files_indexed;
             *last_known_status_volumes = status.volumes.clone();
             *consecutive_failures = 0;
+            refresh_indexing_drives();
         } else {
             *consecutive_failures = (*consecutive_failures).saturating_add(1);
             let transient = last_error.as_deref().is_some_and(is_transient_ipc_error);
@@ -321,10 +342,12 @@ fn refresh_and_send_status(
 
     let _ = sender.send(GlobalSearchResponse::Status {
         available,
+        service_available: *last_known_available,
         total_indexed,
         session_total_indexed: local_total,
         indexing_in_progress,
         volumes: last_known_status_volumes.clone(),
+        session_volumes: session_index.volume_statuses(),
     });
 }
 

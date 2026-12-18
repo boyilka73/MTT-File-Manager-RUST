@@ -1,22 +1,40 @@
-//! Shared UI kit for the settings window: section headers, sidebar navigation
-//! items, segmented/radio choice controls and switch toggles with a modern,
-//! Windows 11-inspired look.
+//! Shared UI kit for the settings window: page headers, sidebar navigation,
+//! grouped setting cards and rows, badges, segmented/radio choice controls,
+//! switch toggles and compact toolbar buttons.
 
 use crate::ui::theme;
 use eframe::egui::{
     self, Color32, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, WidgetInfo, WidgetType,
 };
 
-const NAV_ITEM_HEIGHT: f32 = 34.0;
 const SEGMENT_HEIGHT: f32 = 30.0;
 const OPTION_ROW_HEIGHT: f32 = 36.0;
 
-mod headers;
-pub use headers::subsection_header;
+mod badge;
 mod choice_list;
-pub use choice_list::choice_list;
+mod group;
+mod headers;
+mod icon;
+mod nav;
+mod row;
+mod status_message;
+mod style;
+mod tool_button;
+pub use badge::Badge;
+pub use choice_list::{choice_list, choice_list_with_details};
+pub(crate) use group::use_card_control_colors;
+pub use group::{Card, Group};
+pub use headers::section_header;
+#[cfg(test)]
+pub(crate) use icon::context_with_icon_font;
+pub use icon::{icon_button, icon_tile, icon_toggle_button, paint_icon, SettingsIcon};
+pub use nav::nav_item;
+pub use row::{hint, warning_hint, SettingRow};
+pub use status_message::{status_message, StatusVisual, Tone};
+pub(crate) use style::SPACE_MD;
+pub use tool_button::{tool_separator, ToolButton};
 
-fn accent_tint(ctx: &egui::Context) -> Color32 {
+pub(crate) fn accent_tint(ctx: &egui::Context) -> Color32 {
     if let Some(p) = theme::current_palette(ctx) {
         return p.selection;
     }
@@ -27,7 +45,7 @@ fn accent_tint(ctx: &egui::Context) -> Color32 {
     }
 }
 
-fn hover_fill(ctx: &egui::Context) -> Color32 {
+pub(crate) fn hover_fill(ctx: &egui::Context) -> Color32 {
     if let Some(p) = theme::current_palette(ctx) {
         return p.hover;
     }
@@ -38,7 +56,7 @@ fn hover_fill(ctx: &egui::Context) -> Color32 {
     }
 }
 
-fn paint_focus_outline(ui: &egui::Ui, rect: Rect, radius: f32) {
+pub(crate) fn paint_focus_outline(ui: &egui::Ui, rect: Rect, radius: f32) {
     ui.painter().rect_stroke(
         rect,
         radius,
@@ -78,69 +96,6 @@ fn radio_arrow_target(
         (false, true) => Some((focused + 1) % option_count),
         _ => None,
     }
-}
-
-/// Section title + description with consistent typography.
-pub fn section_header(ui: &mut egui::Ui, title: &str, description: &str) {
-    ui.label(
-        RichText::new(title)
-            .size(22.0)
-            .strong()
-            .color(theme::text_color(ui.ctx())),
-    );
-    ui.add_space(4.0);
-    ui.label(
-        RichText::new(description)
-            .size(13.0)
-            .color(theme::secondary_text_color(ui.ctx())),
-    );
-    ui.add_space(16.0);
-}
-
-/// Sidebar navigation entry with rounded hover/selection and accent indicator.
-/// Returns true when clicked.
-pub fn nav_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), NAV_ITEM_HEIGHT),
-        Sense::click(),
-    );
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if selected {
-            painter.rect_filled(rect, 6.0, accent_tint(ui.ctx()));
-            let indicator = Rect::from_min_size(
-                Pos2::new(rect.min.x, rect.center().y - 8.0),
-                Vec2::new(3.0, 16.0),
-            );
-            painter.rect_filled(indicator, 1.5, theme::accent_color(ui.ctx()));
-        } else if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect, 6.0, hover_fill(ui.ctx()));
-        }
-        let mut text = RichText::new(label)
-            .size(13.0)
-            .color(theme::text_color(ui.ctx()));
-        if selected {
-            text = text.strong();
-        }
-        let galley = egui::WidgetText::from(text).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::FontId::proportional(13.0),
-        );
-        let text_pos = Pos2::new(rect.min.x + 12.0, rect.center().y - 0.5 * galley.size().y);
-        ui.painter()
-            .galley(text_pos, galley, theme::text_color(ui.ctx()));
-        if response.has_focus() {
-            paint_focus_outline(ui, rect, 6.0);
-        }
-    }
-
-    response
-        .widget_info(|| WidgetInfo::selected(WidgetType::Button, ui.is_enabled(), selected, label));
-    response.clicked()
 }
 
 /// Horizontal segmented control (Windows 11 style).
@@ -362,85 +317,53 @@ fn paint_switch(ui: &mut egui::Ui, track: Rect, on: bool, hovered: bool) {
 
 /// Text input styled for use inside cards (visible fill + border on any background).
 pub fn text_edit(ui: &mut egui::Ui, width: f32, text: &mut String) -> egui::Response {
-    let dark_mode = ui.visuals().dark_mode;
+    text_field(ui, width, egui::TextEdit::singleline(text))
+}
+
+pub fn text_field(ui: &mut egui::Ui, width: f32, field: egui::TextEdit<'_>) -> egui::Response {
     ui.scope(|ui| {
-        let input_fill =
-            theme::current_palette(ui.ctx()).map_or(Color32::from_gray(43), |p| p.input);
-        let border = theme::palette::border(ui.ctx(), Color32::from_gray(85));
-        let widget = &mut ui.visuals_mut().widgets.inactive;
-        widget.bg_fill = if dark_mode {
-            input_fill
-        } else {
-            Color32::from_rgb(247, 247, 247)
-        };
-        widget.bg_stroke = Stroke::new(
-            1.0,
-            if dark_mode {
-                border
-            } else {
-                Color32::from_gray(208)
-            },
-        );
-        ui.add_sized(Vec2::new(width, 26.0), egui::TextEdit::singleline(text))
+        let height = ui.spacing().interact_size.y.max(26.0);
+        use_text_field_colors(ui);
+        ui.add_sized([width, height], field)
     })
     .inner
 }
 
-/// 14px strong sub-section title.
+pub(crate) fn use_text_field_colors(ui: &mut egui::Ui) {
+    let colors = theme::settings_colors(ui.ctx());
+    ui.visuals_mut().text_edit_bg_color = Some(theme::input_bg_color(ui.ctx()));
+    ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, colors.card_border);
+}
+
+/// Title of a block inside a card (rule form, history, conflicts).
 pub fn sub_header(ui: &mut egui::Ui, text: &str) {
     ui.label(
         RichText::new(text)
-            .size(14.0)
+            .size(style::GROUP_TITLE_SIZE)
             .strong()
-            .color(theme::text_color(ui.ctx())),
+            .color(theme::settings_colors(ui.ctx()).text),
     );
 }
 
 /// Compact rounded container for list rows (tags, organizer rules).
 pub fn row_frame(ctx: &egui::Context) -> egui::Frame {
-    let dark_mode = ctx.global_style().visuals.dark_mode;
+    let colors = theme::settings_colors(ctx);
     egui::Frame::new()
-        .inner_margin(egui::Margin {
-            left: 12,
-            right: 12,
-            top: 8,
-            bottom: 8,
-        })
-        .corner_radius(8.0)
-        .fill(if dark_mode {
-            theme::palette::raised(ctx, Color32::from_gray(50))
-        } else {
-            Color32::WHITE
-        })
-        .stroke(Stroke::new(
-            1.0,
-            if dark_mode {
-                theme::palette::border(ctx, Color32::from_gray(65))
-            } else {
-                Color32::from_gray(228)
-            },
-        ))
+        .inner_margin(egui::Margin::symmetric(style::CARD_PADDING_X, 8))
+        .corner_radius(style::CARD_RADIUS)
+        .fill(colors.card)
+        .stroke(Stroke::new(1.0, colors.card_border))
 }
 
-/// Rounded card container used by settings sections.
+/// Card for settings content that is not a list of setting rows (forms,
+/// tables, information panels).
 pub fn card_frame(ctx: &egui::Context) -> egui::Frame {
-    let dark_mode = ctx.global_style().visuals.dark_mode;
+    let colors = theme::settings_colors(ctx);
     egui::Frame::new()
-        .inner_margin(egui::Margin::same(14))
-        .corner_radius(8.0)
-        .fill(if dark_mode {
-            theme::palette::raised(ctx, Color32::from_gray(50))
-        } else {
-            Color32::WHITE
-        })
-        .stroke(Stroke::new(
-            1.0,
-            if dark_mode {
-                theme::palette::border(ctx, Color32::from_gray(65))
-            } else {
-                Color32::from_gray(228)
-            },
-        ))
+        .inner_margin(egui::Margin::same(style::CARD_PADDING_X))
+        .corner_radius(style::CARD_RADIUS)
+        .fill(colors.card)
+        .stroke(Stroke::new(1.0, colors.card_border))
 }
 
 #[cfg(test)]

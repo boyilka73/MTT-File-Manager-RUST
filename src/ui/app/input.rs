@@ -40,18 +40,6 @@ fn close_current_tab(app: &mut ImageViewerApp, _ctx: &egui::Context) {
     app.close_main_tab(app.tab_manager.active_tab);
 }
 
-fn switch_tab(app: &mut ImageViewerApp, previous: bool) {
-    app.sync_to_tab();
-    if previous {
-        app.tab_manager.prev_tab();
-    } else {
-        app.tab_manager.next_tab();
-    }
-    app.sync_from_tab();
-    app.update_video_visibility();
-    app.save_preferences();
-}
-
 fn handle_paste_shortcut(
     app: &mut ImageViewerApp,
     ctx: &egui::Context,
@@ -137,8 +125,7 @@ pub fn handle_input(app: &mut ImageViewerApp, ctx: &egui::Context) {
         && app.can_open_command_palette(ctx)
         && crate::ui::command_palette::consume_toggle(&app.shortcuts, ctx)
     {
-        app.command_palette
-            .open(ctx.memory(|memory| memory.focused()));
+        app.open_command_palette(ctx.memory(|memory| memory.focused()));
         app.last_user_activity = std::time::Instant::now();
         app.refresh_working_set_trim_blocker(false);
         let _ = app
@@ -304,12 +291,12 @@ pub fn handle_input(app: &mut ImageViewerApp, ctx: &egui::Context) {
         }
 
         if app.shortcuts.is_triggered(ShortcutAction::NextTab, ctx) {
-            switch_tab(app, false);
+            app.switch_main_tab(false);
             user_active = true;
         }
 
         if app.shortcuts.is_triggered(ShortcutAction::PreviousTab, ctx) {
-            switch_tab(app, true);
+            app.switch_main_tab(true);
             user_active = true;
         }
 
@@ -317,9 +304,7 @@ pub fn handle_input(app: &mut ImageViewerApp, ctx: &egui::Context) {
             .shortcuts
             .consume_triggered(ShortcutAction::MoveTabLeft, ctx)
         {
-            if app.tab_manager.move_tab_left() {
-                app.save_preferences();
-            }
+            app.move_active_main_tab(true);
             user_active = true;
         }
 
@@ -327,9 +312,7 @@ pub fn handle_input(app: &mut ImageViewerApp, ctx: &egui::Context) {
             .shortcuts
             .consume_triggered(ShortcutAction::MoveTabRight, ctx)
         {
-            if app.tab_manager.move_tab_right() {
-                app.save_preferences();
-            }
+            app.move_active_main_tab(false);
             user_active = true;
         }
 
@@ -484,17 +467,17 @@ pub fn handle_input(app: &mut ImageViewerApp, ctx: &egui::Context) {
             super::quick_search::handle_quick_search(app, ctx);
         }
     } else {
-        // During rename or batch-rename modal: ESC cancels the operation
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if app.batch_rename_state.is_some() {
-                app.batch_rename_state = None;
-            } else if app.pending_drag_move_confirmation.is_some() {
-                app.cancel_pending_drag_move();
-            } else if app.sidebar_folder_rename.is_some() {
-                app.cancel_sidebar_folder_rename();
-            } else {
-                app.renaming_state = None;
-                app.focus_rename = false;
+            // Batch Rename handles Escape itself so its popups can close first.
+            if app.batch_rename_state.is_none() {
+                if app.pending_drag_move_confirmation.is_some() {
+                    app.cancel_pending_drag_move();
+                } else if app.sidebar_folder_rename.is_some() {
+                    app.cancel_sidebar_folder_rename();
+                } else {
+                    app.renaming_state = None;
+                    app.focus_rename = false;
+                }
             }
             user_active = true;
         }

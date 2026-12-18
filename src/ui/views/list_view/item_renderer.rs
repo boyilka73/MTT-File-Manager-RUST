@@ -10,16 +10,22 @@ pub(crate) fn prepare_list_item_resources(
     ctx: &mut ListViewContext,
     ops: &mut dyn ListViewOperations,
 ) {
+    // Switched-off previews are not prepared at all; rows draw type icons.
     if item.is_dir
         && !ctx.is_computer_view
         && !ctx.is_recycle_bin_view
         && item.folder_cover.is_none()
         && ctx.scanned_folders.peek(&item.path).is_none()
+        && crate::ui::media_previews::folder_previews_enabled(ui.ctx())
     {
         ctx.scanned_folders.put(item.path.clone(), ());
         ops.request_folder_scan(item.path.clone());
     }
-    if item.is_dir || ctx.is_recycle_bin_view || !item.is_media() {
+    if item.is_dir
+        || ctx.is_recycle_bin_view
+        || !item.is_media()
+        || !crate::ui::media_previews::thumbnails_enabled(ui.ctx())
+    {
         return;
     }
     let selected = ctx
@@ -207,20 +213,15 @@ pub(super) fn render_list_item(    ui: &mut Ui,
                 egui::StrokeKind::Inside,
             );
         }
-        if !ctx.is_item_dragging && !rectangle_active {
-            super::item_renderer_details::render_item_tooltip(
-                ui,
-                &response,
-                item,
-                ctx,
-                ctx.is_recycle_bin_view,
-            );
-        }
         let text_color = if selected {
             crate::ui::theme::selection_text_color(ui.ctx())
         } else {
-            // Имя красится правилом только в режиме «только имя».
-            let accent = crate::ui::theme::text_color(ui.ctx());
+            // Правило красит имя только в режиме «только имя», иначе — цвет по типу файла.
+            let accent = crate::ui::file_type_colors::name_color(
+                ui.ctx(),
+                item,
+                crate::ui::theme::text_color(ui.ctx()),
+            );
             match rule_color.filter(|_| name_only) {
                 Some(color) => color,
                 None => accent,
@@ -233,9 +234,21 @@ pub(super) fn render_list_item(    ui: &mut Ui,
             crate::ui::theme::secondary_text_color(ui.ctx())
         }
         .gamma_multiply(opacity);
-        super::name_cell::render(
+        let icon = super::name_cell::render(
             ui, i, item, rect, col_widths, ctx, ops, &response, text_color, opacity,
         );
+        // The card is drawn on the tooltip layer; it runs after the row so it
+        // can reuse the icon the row just drew.
+        if !ctx.is_item_dragging && !rectangle_active {
+            super::item_renderer_details::render_item_tooltip(
+                ui,
+                &response,
+                item,
+                ctx,
+                ctx.is_recycle_bin_view,
+                icon.as_ref(),
+            );
+        }
         if !ctx.compact {
             cell_content::render(ui, item, rect, col_widths, ctx, secondary);
         }

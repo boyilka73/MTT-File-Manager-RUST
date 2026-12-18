@@ -236,12 +236,19 @@ impl ImageViewerApp {
             language,
             theme_mode,
             folder_appearance,
+            icon_pack,
+            icon_weight,
+            icon_areas,
+            show_thumbnails,
+            show_folder_previews,
             list_stripes_enabled,
-            date_age_colors_enabled,
             color_rules_name_only,
             color_rules_opacity,
             theme_text_contrast,
             workspace_snap_divisions,
+            date_age_colors,
+            drive_usage_colors,
+            file_type_colors,
             always_on_top,
             local_search_include_subfolders,
             clipboard_highlights,
@@ -274,6 +281,7 @@ impl ImageViewerApp {
             date_format,
             tab_preferences,
             global_search_engine,
+            global_search_view,
             cleanup_age_hours,
             cleanup_delete_mode,
             cleanup_history,
@@ -285,6 +293,14 @@ impl ImageViewerApp {
         );
         copy_runtime.skip_recycle_confirmation.store(
             !explorer_preferences.confirm_recycle_delete,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        copy_runtime.direct_recycle.store(
+            explorer_preferences.direct_recycle,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        copy_runtime.verify_copies.store(
+            explorer_preferences.verify_copies,
             std::sync::atomic::Ordering::Relaxed,
         );
 
@@ -486,6 +502,8 @@ impl ImageViewerApp {
             is_loading_folder: false,
             loading_started_at: Instant::now(),
             recycle_bin_refresh_pending_at: None,
+            recycle_bin_fingerprint: None,
+            recycle_bin_fingerprint_check: None,
             items_rebuild_sender,
             items_rebuild_receiver,
             items_rebuild_request_id: 0,
@@ -552,6 +570,7 @@ impl ImageViewerApp {
             selected_metadata: None,
             show_left_sidebar: initial_show_left_sidebar,
             show_preview_panel: initial_show_preview_panel,
+            sidebar_reveal: Default::default(),
             show_recycle_bin,  // Loaded from SQLite
             show_quick_access, // Loaded from SQLite
             minimize_to_tray,
@@ -624,6 +643,7 @@ impl ImageViewerApp {
             renaming_state: None,
             focus_rename: false,
             batch_rename_state: None,
+            properties_windows: Default::default(),
             folder_export: None,
             vim_ui: crate::ui::app::vim_input::VimUiState::default(),
             app_config: mtt_config_vim::AppConfig::default(),
@@ -744,6 +764,7 @@ impl ImageViewerApp {
             scroll_to_selected: false,
             selection_anchor: None,
             pending_select_path: None,
+            pending_recycle_bin_selection: None,
 
             // Throttle for keyboard navigation (prevents scroll desync when holding arrow keys)
             last_keyboard_nav: Instant::now(),
@@ -903,18 +924,27 @@ impl ImageViewerApp {
             // PREFERENCES DEBOUNCE
             preferences_dirty: false,
             global_search_engine_dirty: false,
+            folder_size_policy_dirty: false,
+            folder_size_unavailable_drives: 0,
             preferences_last_save: Instant::now(),
 
             session_volume,
 
             theme_mode,
             folder_appearance,
+            icon_pack,
+            icon_weight,
+            icon_areas,
+            show_thumbnails,
+            show_folder_previews,
             list_stripes_enabled,
-            date_age_colors_enabled,
             color_rules_name_only,
             color_rules_opacity,
             theme_text_contrast,
             workspace_snap_divisions,
+            date_age_colors,
+            drive_usage_colors,
+            file_type_colors,
             always_on_top,
             clipboard_highlights,
             interface_scale,
@@ -1000,6 +1030,7 @@ impl ImageViewerApp {
             global_search: {
                 let mut search = GlobalSearchState::new(global_search_tx, global_search_res_rx);
                 search.engine = global_search_engine;
+                search.view = global_search_view;
                 search
             },
             initial_indexing_notice:
@@ -1030,6 +1061,7 @@ impl ImageViewerApp {
                 cleanup_delete_mode,
                 cleanup_history,
             ),
+            recycle_bin_repair_state: Default::default(),
 
             // BULK THUMBNAIL SCAN
             bulk_thumbnail_scanning,
@@ -1071,11 +1103,17 @@ impl ImageViewerApp {
                 .set_folder_icon(&ctx, &pixels, width, height);
         }
 
+        crate::ui::icon_pack::remember(&ctx, app.icon_style(), icon_areas);
         if folder_appearance != crate::domain::folder_appearance::FolderAppearance::Original {
             app.apply_folder_appearance(&ctx);
+        } else if icon_pack.is_custom() {
+            app.push_folder_icon(&ctx);
         }
         crate::ui::list_stripes::remember(&ctx, list_stripes_enabled);
-        crate::ui::date_age_colors::remember(&ctx, date_age_colors_enabled);
+        crate::ui::media_previews::remember(&ctx, show_thumbnails, show_folder_previews);
+        crate::ui::date_age_colors::remember(&ctx, date_age_colors);
+        crate::ui::drive_usage_colors::remember(&ctx, drive_usage_colors);
+        crate::ui::file_type_colors::remember(&ctx, &app.file_type_colors);
         crate::ui::row_color::remember(&ctx, color_rules_name_only);
         crate::ui::row_color::remember_opacity(&ctx, color_rules_opacity);
         crate::ui::text_contrast::remember(&ctx, theme_text_contrast);

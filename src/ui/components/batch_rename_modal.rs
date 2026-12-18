@@ -1,286 +1,225 @@
-//! Batch Rename Modal — advanced multi-file renaming with live preview,
-//! drag-to-reorder, and conflict detection.
+//! Horizontal batch rename dialog. Filesystem checks and execution stay in the app layer.
 
-use crate::app::batch_rename::{
-    BatchRenameState, DragState, NumberPosition, NumberSeparator, PreviewRow, RenameMode,
-};
+mod layout;
+mod parameters;
+mod preview;
+mod reorder;
+#[cfg(test)]
+mod tests;
+mod validation;
+
+use super::settings_ui::{self, SettingsIcon};
+use crate::app::batch_rename::{BatchRenameState, PreviewRow, RenameMode};
 use crate::app::state::ImageViewerApp;
 use crate::ui::theme;
-use eframe::egui::{self, Color32, Margin, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, RichText};
 use rust_i18n::t;
+use std::path::Path;
+use std::sync::Arc;
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-
-const ROW_HEIGHT: f32 = 22.0;
-const HANDLE_WIDTH: f32 = 24.0;
-const NUM_WIDTH: f32 = 28.0;
-const BACKDROP_ALPHA: u8 = 72;
-/// Distance from the edge of the visible scroll area (in points) that triggers auto-scroll.
-const AUTO_SCROLL_MARGIN: f32 = 30.0;
-/// Minimum points to scroll per frame when auto-scrolling (controls speed).
-const AUTO_SCROLL_SPEED: f32 = 8.0;
-
-// ── Entry point ───────────────────────────────────────────────────────────────
-
-/// Renders the batch rename modal.  Must be called every frame while
-/// `app.batch_rename_state` is `Some`.
 pub fn render_batch_rename_modal(app: &mut ImageViewerApp, ctx: &egui::Context) {
-    // Editor / apply results arrive asynchronously; drain them first so the
-    // preview below reflects the newest names.
+    // Результаты редактора и применения приходят асинхронно.
     if app.poll_buffer_editor() {
         ctx.request_repaint();
     }
     app.poll_buffer_apply();
-
-    let Some(state) = &app.batch_rename_state else {
+    let Some(mut state) = app.batch_rename_state.take() else {
         return;
     };
-
-    let title = t!("batch_rename.title", count = state.sources.len()).to_string();
-    let mut open = true;
-
-    let screen_rect = ctx.viewport_rect();
-
-    // ── Backdrop (blocks interaction outside the modal) ──────────────────────
-    let mut close_from_backdrop = false;
-    egui::Area::new(egui::Id::from("batch_rename_backdrop"))
-        .fixed_pos(screen_rect.min)
-        .order(egui::Order::Middle)
-        .show(ctx, |ui| {
-            ui.set_min_size(screen_rect.size());
-            let backdrop_rect = ui.max_rect();
-            let backdrop_resp = ui.interact(
-                backdrop_rect,
-                ui.id().with("batch_rename_backdrop_interact"),
-                egui::Sense::click(),
-            );
-            ui.painter().rect_filled(
-                backdrop_rect,
-                0.0,
-                Color32::from_black_alpha(BACKDROP_ALPHA),
-            );
-            if backdrop_resp.clicked() {
-                close_from_backdrop = true;
-            }
-        });
-
-    if close_from_backdrop {
-        app.batch_rename_state = None;
+    if layout::backdrop(ctx) || escape_cancels_dialog(ctx, state.editing_text) {
         return;
     }
 
-    // ESC cancels
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        app.batch_rename_state = None;
-        return;
+    let opening = !state.window_size_initialized;
+    let (rows, checks) =
+        state.live_preview(|source, name| app.network_location_rename_filename(source, name));
+    if checks.has_targets {
+        ctx.request_repaint_after(checks.poll_interval());
     }
+    let confirming = state.confirming_preview.is_some();
+    let mut waiting = checks.waiting_for_new_target;
+    let mut apply = false;
+    let result = layout::window(ctx, opening).show(ctx, |ui| {
+        state.window_size_initialized = true;
+        let (changed, submit, cancel) = contents(
+            ui,
+            &mut state,
+            &rows,
+            opening,
+            waiting,
+            confirming,
+            |source, name| app.network_location_rename_filename(source, name),
+        );
 
-    let dark_mode = ctx.global_style().visuals.dark_mode;
-    let bg_color = if dark_mode {
-        theme::palette::surface(ctx, Color32::from_rgb(50, 50, 50))
-    } else {
-        Color32::from_rgb(250, 250, 250)
-    };
+        if changed {
+            state.invalidate_preview();
+            ctx.request_repaint();
+        }
+        waiting |= changed;
 
-    let frame = egui::Frame::new()
-        .inner_margin(Margin {
-            left: 24,
-            right: 24,
-            top: 20,
-            bottom: 16,
-        })
-        .corner_radius(10.0)
-        .fill(bg_color)
-        .stroke(Stroke::new(
-            1.0,
-            if dark_mode {
-                theme::palette::border(ctx, Color32::from_gray(70))
-            } else {
-                Color32::from_gray(220)
-            },
-        ))
-        .shadow(egui::epaint::Shadow {
-            spread: 4,
-            blur: 12,
-            color: Color32::from_black_alpha(25),
-            offset: [0, 3],
-        });
+        if confirming && !waiting && !checks.refreshing && !state.uses_buffer() {
+            // Review a fresh preview when the recheck changes the set of eligible files.
+            apply = state.confirm_apply(&rows);
+            ctx.request_repaint();
+        }
 
-    let mut do_apply = false;
-    let mut do_cancel = false;
-
-    egui::Window::new("")
-        .open(&mut open)
-        .title_bar(false)
-        .collapsible(false)
-        .resizable(true)
-        .default_width(600.0)
-        .default_height(580.0)
-        .min_width(520.0)
-        .min_height(380.0)
-        .max_height(800.0)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .order(egui::Order::Foreground)
-        .frame(frame)
-        .show(ctx, |ui| {
-            // We take ownership of the state for the frame, then put it back.
-            let mut state = app.batch_rename_state.take().unwrap();
-
-            // Header
-            ui.label(
-                RichText::new(&title)
-                    .size(18.0)
-                    .strong()
-                    .color(theme::text_color(ui.ctx())),
-            );
-
-            ui.add_space(10.0);
-
-            // Mode switch: template generator vs. external text buffer.
-            ui.horizontal(|ui| {
-                for mode in [RenameMode::Template, RenameMode::Buffer] {
-                    if ui
-                        .selectable_label(state.mode == mode, mode.display_name())
-                        .clicked()
-                    {
-                        state.mode = mode;
-                    }
-                }
-            });
-
-            ui.add_space(10.0);
-
+        if submit {
             if state.uses_buffer() {
-                render_buffer_controls(ui, &mut state);
+                // Буфер уже содержит имена: подтверждение по preview не нужно.
+                apply = true;
             } else {
-                render_controls(ui, &mut state);
+                state.request_apply(&rows);
+                ctx.request_repaint();
             }
+        }
+        cancel
+    });
+    state.editing_text = result
+        .as_ref()
+        .is_some_and(|window| text_field_focused_in(ctx, window.response.layer_id));
 
-            ui.add_space(6.0);
-            ui.separator();
-            ui.add_space(4.0);
-
-            // Compute preview once per frame (cheap for typical batch sizes)
-            let preview = state.compute_preview();
-            let valid_count = preview.iter().filter(|r| !r.conflict).count();
-
-            // Fixed heights for the two scroll areas — avoids the feedback loop
-            // where available_height() grows with the window, causing infinite expansion.
-            let half = 140.0_f32;
-
-            ui.label(
-                RichText::new(t!("batch_rename.rename_order"))
-                    .strong()
-                    .color(theme::text_color(ui.ctx())),
-            );
-            ui.add_space(2.0);
-            render_reorderable_list(ui, &mut state, &preview, half);
-
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(t!("batch_rename.preview"))
-                    .strong()
-                    .color(theme::text_color(ui.ctx())),
-            );
-            ui.add_space(2.0);
-            render_preview_table(ui, &preview, half);
-
-            // Conflict warning banner
-            let conflict_count = preview.iter().filter(|r| r.conflict).count();
-            if conflict_count > 0 {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.colored_label(
-                        Color32::from_rgb(220, 160, 0),
-                        t!("batch_rename.conflict_warning", count = conflict_count).to_string(),
-                    );
-                });
-            }
-
-            ui.add_space(6.0);
-            ui.separator();
-            ui.add_space(4.0);
-
-            // ── Button row (right-aligned) ───────────────────────────────────
-            // Buffer mode additionally needs a clean read-back of every row.
-            let apply_enabled = if state.uses_buffer() {
-                state.buffer.is_ready(state.sources.len()) && valid_count > 0
-            } else {
-                !state.name_template.is_empty() && valid_count > 0
-            };
-            let apply_label = t!("batch_rename.btn_rename", count = valid_count).to_string();
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_enabled_ui(apply_enabled, |ui| {
-                    if ui
-                        .add_sized(
-                            Vec2::new(140.0, 34.0),
-                            egui::Button::new(
-                                RichText::new(apply_label)
-                                    .size(14.0)
-                                    .strong()
-                                    .color(theme::accent_text_color(ui.ctx())),
-                            )
-                            .fill(theme::accent_color(ui.ctx())),
-                        )
-                        .clicked()
-                    {
-                        do_apply = true;
-                    }
-                });
-
-                ui.add_space(12.0);
-
-                if ui
-                    .add_sized(
-                        Vec2::new(90.0, 34.0),
-                        egui::Button::new(
-                            RichText::new(t!("batch_rename.btn_cancel"))
-                                .size(14.0)
-                                .color(theme::secondary_text_color(ui.ctx())),
-                        )
-                        .fill(Color32::TRANSPARENT)
-                        .stroke(Stroke::new(1.0, theme::secondary_text_color(ui.ctx()))),
-                    )
-                    .clicked()
-                {
-                    do_cancel = true;
-                }
-            });
-
-            // Put state back before deciding apply/cancel
+    if !result.and_then(|response| response.inner).unwrap_or(false) {
+        if apply {
+            // apply_batch_rename сам решает: preview-поток или Vim-буфер.
             app.batch_rename_state = Some(state);
-
-            if do_apply {
-                app.apply_batch_rename();
-            } else if do_cancel {
-                app.batch_rename_state = None;
-            }
-
-            // The editor launch is requested from inside the closure because the
-            // button needs `&mut state`; it starts after the state is restored.
-            let wants_editor = app
-                .batch_rename_state
-                .as_ref()
-                .is_some_and(|state| state.buffer.request_open);
+            app.apply_batch_rename(Arc::unwrap_or_clone(rows));
+        } else {
+            let wants_editor = state.buffer.request_open;
             if wants_editor {
-                if let Some(state) = app.batch_rename_state.as_mut() {
-                    state.buffer.request_open = false;
-                }
+                state.buffer.request_open = false;
+            }
+            app.batch_rename_state = Some(state);
+            if wants_editor {
                 app.start_buffer_rename();
             }
-        });
-
-    // If the user closed the window via the X button (title_bar is false, so this
-    // only fires if something else sets open = false).
-    if !open {
-        app.batch_rename_state = None;
+        }
     }
 }
 
-// ── Buffer controls ──────────────────────────────────────────────────────────
+/// Only a field inside the dialog claims Escape. Focus left in the main window
+/// when the dialog opened must not delay closing it.
+fn text_field_focused_in(ctx: &egui::Context, layer: egui::LayerId) -> bool {
+    ctx.text_edit_focused()
+        && ctx
+            .memory(|memory| memory.focused())
+            .and_then(|id| ctx.read_response(id))
+            .is_some_and(|response| response.layer_id == layer)
+}
 
-/// Editor-backed naming: open the buffer, then read it back and apply.
+fn escape_cancels_dialog(ctx: &egui::Context, editing_text: bool) -> bool {
+    // A popup (including the footer's status menu) or a text field handles
+    // Escape before the dialog. egui clears text focus on Escape before any
+    // widget runs, so the caller passes the previous frame's focus. A held key
+    // must not then close the dialog on auto-repeat.
+    !editing_text
+        && !egui::Popup::is_any_open(ctx)
+        && ctx.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Key {
+                        key: egui::Key::Escape,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    }
+                )
+            })
+        })
+}
+
+fn contents(
+    ui: &mut egui::Ui,
+    state: &mut BatchRenameState,
+    rows: &[PreviewRow],
+    opening: bool,
+    waiting: bool,
+    confirming: bool,
+    normalize: impl FnOnce(&Path, String) -> String,
+) -> (bool, bool, bool) {
+    let colors = theme::settings_colors(ui.ctx());
+    settings_ui::use_card_control_colors(ui, &colors);
+    let item_spacing = ui.spacing().item_spacing.y;
+    // Sections meet at their dividers.
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let compact = layout::is_compact(ui);
+    let close = layout::header(ui, state.sources.len(), compact);
+    layout::divider(ui);
+
+    let narrow_footer = ui.available_width() < 20.0 * layout::text_height(ui);
+    let footer_height = layout::footer_height(ui, narrow_footer, compact);
+    let body_height = (ui.available_height() - footer_height).max(0.0);
+    let (left, right) = layout::panels(ui, body_height);
+    let mut panel = |rect: egui::Rect, padding: egui::Vec2| {
+        let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(padding)));
+        panel.set_clip_rect(ui.clip_rect().intersect(rect));
+        panel.spacing_mut().item_spacing.y = item_spacing;
+        if confirming {
+            panel.disable();
+        }
+        panel
+    };
+    let padding = layout::padding(compact);
+    let parameters_changed = {
+        let mut left_panel = panel(left, egui::vec2(0.0, padding));
+        let mode_changed = render_mode_switch(&mut left_panel, state);
+        if state.uses_buffer() {
+            render_buffer_controls(&mut left_panel, state);
+            mode_changed
+        } else {
+            parameters::render(&mut left_panel, state, opening, normalize) || mode_changed
+        }
+    };
+    // В режиме буфера имена приходят из редактора, таблица шаблона не нужна.
+    let table_changed = if state.uses_buffer() {
+        false
+    } else {
+        preview::render(
+            &mut panel(right, egui::vec2(padding, padding)),
+            state,
+            rows,
+            opening,
+            parameters_changed,
+        )
+    };
+    let changed = parameters_changed || table_changed;
+
+    layout::divider(ui);
+    let summary = validation::Summary::from_rows(rows);
+    let (submit, cancel, jump_to_row) = layout::footer(
+        ui,
+        &summary,
+        waiting || changed || confirming,
+        narrow_footer,
+        compact,
+    );
+    if let Some(index) = jump_to_row {
+        state.scroll_to_row = Some(index);
+        ui.ctx().request_repaint();
+    }
+    (changed, submit, close || cancel)
+}
+
+/// Переключатель режима: шаблон с нумерацией или внешний текстовый буфер.
+fn render_mode_switch(ui: &mut egui::Ui, state: &mut BatchRenameState) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        for mode in [RenameMode::Template, RenameMode::Buffer] {
+            if ui
+                .selectable_label(state.mode == mode, mode.display_name())
+                .clicked()
+                && state.mode != mode
+            {
+                state.mode = mode;
+                changed = true;
+            }
+        }
+    });
+    ui.add_space(6.0);
+    changed
+}
+
+/// Редактирование имён во внешнем редакторе: открыть буфер, прочитать обратно.
 fn render_buffer_controls(ui: &mut egui::Ui, state: &mut BatchRenameState) {
     ui.horizontal(|ui| {
         let busy = state.buffer.running;
@@ -301,7 +240,6 @@ fn render_buffer_controls(ui: &mut egui::Ui, state: &mut BatchRenameState) {
             );
         }
     });
-
     if let Some(path) = &state.buffer.path {
         ui.add_space(4.0);
         ui.label(
@@ -311,363 +249,13 @@ fn render_buffer_controls(ui: &mut egui::Ui, state: &mut BatchRenameState) {
                 .color(theme::secondary_text_color(ui.ctx())),
         );
     }
-
     if !state.buffer.errors.is_empty() {
         ui.add_space(6.0);
         for error in &state.buffer.errors {
-            ui.colored_label(Color32::from_rgb(220, 80, 80), RichText::new(error).small());
-        }
-    }
-}
-
-// ── Controls row ─────────────────────────────────────────────────────────────
-
-fn render_controls(ui: &mut egui::Ui, state: &mut BatchRenameState) {
-    egui::Grid::new("batch_rename_controls")
-        .num_columns(2)
-        .spacing([12.0, 6.0])
-        .show(ui, |ui| {
-            // Row 1 — Name template
-            ui.label(
-                RichText::new(t!("batch_rename.base_name")).color(theme::text_color(ui.ctx())),
+            ui.colored_label(
+                egui::Color32::from_rgb(220, 80, 80),
+                RichText::new(error).small(),
             );
-            ui.add(
-                egui::TextEdit::singleline(&mut state.name_template)
-                    .desired_width(f32::INFINITY)
-                    .hint_text(t!("batch_rename.base_name_hint")),
-            );
-            ui.end_row();
-
-            // Row 2 — Position + Separator
-            ui.label(RichText::new(t!("batch_rename.position")).color(theme::text_color(ui.ctx())));
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("batch_pos")
-                    .selected_text(state.position.display_name())
-                    .width(180.0)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut state.position,
-                            NumberPosition::Suffix,
-                            NumberPosition::Suffix.display_name(),
-                        );
-                        ui.selectable_value(
-                            &mut state.position,
-                            NumberPosition::Prefix,
-                            NumberPosition::Prefix.display_name(),
-                        );
-                    });
-
-                ui.label(
-                    RichText::new(t!("batch_rename.separator")).color(theme::text_color(ui.ctx())),
-                );
-                egui::ComboBox::from_id_salt("batch_sep")
-                    .selected_text(state.separator.display_name())
-                    .width(200.0)
-                    .show_ui(ui, |ui| {
-                        for sep in [
-                            NumberSeparator::Parentheses,
-                            NumberSeparator::Underscore,
-                            NumberSeparator::Dash,
-                            NumberSeparator::Space,
-                            NumberSeparator::None,
-                        ] {
-                            let label = sep.display_name();
-                            ui.selectable_value(&mut state.separator, sep, label);
-                        }
-                    });
-            });
-            ui.end_row();
-
-            // Row 3 — Start, Step, Padding
-            ui.label(
-                RichText::new(t!("batch_rename.numbering")).color(theme::text_color(ui.ctx())),
-            );
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(t!("batch_rename.start")).color(theme::text_color(ui.ctx())),
-                );
-                ui.add(egui::DragValue::new(&mut state.start).range(0..=99999));
-
-                ui.add_space(8.0);
-                ui.label(RichText::new(t!("batch_rename.step")).color(theme::text_color(ui.ctx())));
-                ui.add(egui::DragValue::new(&mut state.step).range(1..=9999));
-
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(t!("batch_rename.padding")).color(theme::text_color(ui.ctx())),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut state.padding)
-                        .range(0..=6)
-                        .suffix(t!("batch_rename.padding_suffix")),
-                );
-            });
-            ui.end_row();
-        });
-}
-
-// ── Reorderable source list ───────────────────────────────────────────────────
-
-fn render_reorderable_list(
-    ui: &mut egui::Ui,
-    state: &mut BatchRenameState,
-    preview: &[PreviewRow],
-    height: f32,
-) {
-    // Collect filenames before borrowing state mutably
-    let filenames: Vec<String> = state
-        .sources
-        .iter()
-        .map(|p| {
-            p.file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_string()
-        })
-        .collect();
-
-    let n = filenames.len();
-    let is_dragging = state.drag_state.is_some();
-    let pointer_pos = ui.ctx().pointer_hover_pos();
-
-    let mut drag_started_at: Option<usize> = None;
-    let mut drag_released = false;
-    let mut hover_target: Option<usize> = None;
-
-    // ── Auto-scroll: load previous frame's scroll-area viewport rect ─────────
-    let scroll_id = ui.id().with("batch_list_scroll");
-    let prev_outer_rect: Option<egui::Rect> = ui.data_mut(|d| d.get_temp(scroll_id.with("outer")));
-
-    let mut auto_scroll_delta: f32 = 0.0;
-    if is_dragging {
-        if let (Some(ptr), Some(outer)) = (pointer_pos, prev_outer_rect) {
-            if ptr.x >= outer.left() && ptr.x <= outer.right() {
-                let top = outer.top();
-                let bottom = outer.bottom();
-                if ptr.y < top + AUTO_SCROLL_MARGIN {
-                    // Near top edge — scroll up (negative)
-                    auto_scroll_delta =
-                        -((top + AUTO_SCROLL_MARGIN - ptr.y).max(AUTO_SCROLL_SPEED));
-                } else if ptr.y > bottom - AUTO_SCROLL_MARGIN {
-                    // Near bottom edge — scroll down (positive)
-                    auto_scroll_delta =
-                        (ptr.y - (bottom - AUTO_SCROLL_MARGIN)).max(AUTO_SCROLL_SPEED);
-                }
-            }
         }
     }
-
-    let scroll_output = egui::ScrollArea::vertical()
-        .id_salt("batch_list_scroll")
-        .max_height(height)
-        .auto_shrink([false; 2])
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-
-            for (i, item) in filenames.iter().enumerate().take(n) {
-                let is_drag_src = state
-                    .drag_state
-                    .as_ref()
-                    .is_some_and(|ds| ds.dragging_idx == i);
-                let is_drag_tgt = state
-                    .drag_state
-                    .as_ref()
-                    .is_some_and(|ds| ds.hover_idx == i && ds.dragging_idx != i);
-                let has_conflict = preview.get(i).is_some_and(|r| r.conflict);
-
-                let result = ui.push_id(i, |ui| {
-                    let row = ui.horizontal(|ui| {
-                        ui.set_min_height(ROW_HEIGHT);
-
-                        // Drag handle — allocate a raw rect with Sense::drag() only so
-                        // the cursor stays as a grab/pointer icon and no text is selected.
-                        let handle_size = egui::vec2(HANDLE_WIDTH, ROW_HEIGHT);
-                        let (handle_rect, handle) =
-                            ui.allocate_exact_size(handle_size, Sense::drag());
-
-                        // Show grab cursor on hover/drag
-                        if handle.hovered() || handle.dragged() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
-
-                        // Paint the braille grid glyph centred in the handle rect
-                        let glyph_color = if handle.hovered() || handle.dragged() {
-                            ui.visuals().widgets.active.fg_stroke.color
-                        } else {
-                            ui.visuals().weak_text_color()
-                        };
-                        ui.painter().text(
-                            handle_rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "⠿",
-                            egui::FontId::proportional(14.0),
-                            glyph_color,
-                        );
-
-                        // Row number
-                        ui.add_sized(
-                            [NUM_WIDTH, ROW_HEIGHT],
-                            egui::Label::new(
-                                RichText::new(format!("{}.", i + 1))
-                                    .weak()
-                                    .color(theme::secondary_text_color(ui.ctx())),
-                            ),
-                        );
-
-                        // Filename (conflict highlighted)
-                        let name_text = if has_conflict {
-                            RichText::new(item).color(Color32::from_rgb(220, 80, 80))
-                        } else {
-                            RichText::new(item).color(theme::text_color(ui.ctx()))
-                        };
-                        ui.label(name_text);
-
-                        handle
-                    });
-
-                    let handle_resp = row.inner;
-                    let row_rect = row.response.rect;
-                    (handle_resp, row_rect)
-                });
-
-                let (handle_resp, row_rect) = result.inner;
-
-                // Paint highlights behind the row text via the painter
-                if is_drag_src {
-                    ui.painter().rect_filled(
-                        row_rect,
-                        2.0,
-                        Color32::from_rgba_unmultiplied(150, 150, 150, 40),
-                    );
-                }
-                if is_drag_tgt {
-                    // Draw a bold insertion line at the top of the target row
-                    ui.painter().line_segment(
-                        [row_rect.left_top(), row_rect.right_top()],
-                        Stroke::new(2.0, ui.visuals().selection.bg_fill),
-                    );
-                }
-
-                if handle_resp.drag_started() {
-                    drag_started_at = Some(i);
-                }
-                if handle_resp.drag_stopped() {
-                    drag_released = true;
-                }
-
-                // Update hover target while dragging
-                if is_dragging {
-                    if let Some(ptr) = pointer_pos {
-                        if row_rect.contains(ptr) {
-                            hover_target = Some(i);
-                        }
-                    }
-                }
-            }
-
-            // ── Auto-scroll: nudge the viewport when dragging near edges ─────
-            if auto_scroll_delta != 0.0 {
-                let clip = ui.clip_rect();
-                let target_y = if auto_scroll_delta < 0.0 {
-                    clip.top() + auto_scroll_delta
-                } else {
-                    clip.bottom() + auto_scroll_delta
-                };
-                let target_rect = egui::Rect::from_min_size(
-                    egui::pos2(clip.left(), target_y),
-                    egui::vec2(1.0, ROW_HEIGHT),
-                );
-                ui.scroll_to_rect(target_rect, None);
-                ui.ctx().request_repaint();
-            }
-        });
-
-    // Store the visible viewport rect for next frame's edge detection
-    ui.data_mut(|d| d.insert_temp(scroll_id.with("outer"), scroll_output.inner_rect));
-
-    // ── Apply drag-state changes after the loop ───────────────────────────────
-
-    if let Some(idx) = drag_started_at {
-        state.drag_state = Some(DragState {
-            dragging_idx: idx,
-            hover_idx: idx,
-        });
-    }
-
-    if let Some(ds) = &mut state.drag_state {
-        if let Some(t) = hover_target {
-            ds.hover_idx = t;
-        }
-    }
-
-    if drag_released {
-        if let Some(ds) = state.drag_state.take() {
-            if ds.dragging_idx != ds.hover_idx {
-                let insert_idx = if ds.dragging_idx < ds.hover_idx {
-                    ds.hover_idx.saturating_sub(1)
-                } else {
-                    ds.hover_idx
-                };
-                let item = state.sources.remove(ds.dragging_idx);
-                state
-                    .sources
-                    .insert(insert_idx.min(state.sources.len()), item);
-            }
-        }
-    }
-}
-
-// ── Preview table ─────────────────────────────────────────────────────────────
-
-fn render_preview_table(ui: &mut egui::Ui, preview: &[PreviewRow], height: f32) {
-    egui::ScrollArea::vertical()
-        .id_salt("batch_preview_scroll")
-        .max_height(height)
-        .auto_shrink([false; 2])
-        .show(ui, |ui| {
-            egui::Grid::new("batch_preview_grid")
-                .num_columns(3)
-                .striped(true)
-                .spacing([8.0, 2.0])
-                .show(ui, |ui| {
-                    // Header
-                    ui.label(
-                        RichText::new(t!("batch_rename.col_num"))
-                            .strong()
-                            .color(theme::text_color(ui.ctx())),
-                    );
-                    ui.label(
-                        RichText::new(t!("batch_rename.col_original"))
-                            .strong()
-                            .color(theme::text_color(ui.ctx())),
-                    );
-                    ui.label(
-                        RichText::new(t!("batch_rename.col_new"))
-                            .strong()
-                            .color(theme::text_color(ui.ctx())),
-                    );
-                    ui.end_row();
-
-                    for (i, row) in preview.iter().enumerate() {
-                        ui.label(
-                            RichText::new(format!("{}.", i + 1))
-                                .weak()
-                                .color(theme::secondary_text_color(ui.ctx())),
-                        );
-                        ui.label(RichText::new(&row.old_name).color(theme::text_color(ui.ctx())));
-
-                        if row.conflict {
-                            ui.colored_label(
-                                Color32::from_rgb(220, 80, 80),
-                                format!("{}{}", row.new_name, t!("batch_rename.conflict_suffix")),
-                            );
-                        } else {
-                            ui.label(
-                                RichText::new(&row.new_name).color(theme::text_color(ui.ctx())),
-                            );
-                        }
-                        ui.end_row();
-                    }
-                });
-        });
 }

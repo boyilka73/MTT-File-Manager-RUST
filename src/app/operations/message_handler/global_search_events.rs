@@ -55,6 +55,7 @@ impl ImageViewerApp {
                     trace,
                     cancellation,
                 } => {
+                    let page_len = items.len() as u32;
                     // Only apply if the query still matches (user may have typed more)
                     if !cancellation.is_cancelled() && query == self.global_search.query {
                         if source == SearchSource::Everything
@@ -116,7 +117,9 @@ impl ImageViewerApp {
                             self.global_search.in_flight_query = None;
                             self.global_search.in_flight_started_at = None;
                         }
-                        self.global_search.requested_offset = offset;
+                        // Where the next page starts: once a page of this query
+                        // arrived, its rows are current, not a refreshing list.
+                        self.global_search.requested_offset = offset.saturating_add(page_len);
                         self.global_search.requested_limit = limit;
                         self.global_search.next_page = next_page;
                         self.global_search.result_source = Some(source);
@@ -153,10 +156,12 @@ impl ImageViewerApp {
                 }
                 GlobalSearchResponse::Status {
                     available,
+                    service_available,
                     total_indexed,
                     session_total_indexed,
                     indexing_in_progress,
                     volumes,
+                    session_volumes,
                 } => {
                     let now = Instant::now();
                     let progress_changed = total_indexed != self.global_search.total_indexed
@@ -164,10 +169,12 @@ impl ImageViewerApp {
                         || status_volumes_changed(&self.global_search.status_volumes, &volumes);
 
                     self.global_search.available = available;
+                    self.global_search.service_available = service_available;
                     self.global_search.total_indexed = total_indexed;
                     self.global_search.session_total_indexed = session_total_indexed;
                     self.global_search.indexing_in_progress = indexing_in_progress;
                     self.global_search.status_volumes = volumes;
+                    self.global_search.session_status_volumes = session_volumes;
                     self.global_search.last_status_received_at = now;
                     if progress_changed {
                         self.global_search.last_progress_advance_at = now;
@@ -400,18 +407,8 @@ fn drain_tooltip_responses(app: &mut ImageViewerApp) {
                 modified_ts,
                 created_ts,
             }) => {
-                let was_tooltip_request = app.global_search.tooltip_metadata_inflight.remove(&path);
-                app.global_search.apply_sort_metadata(&path, modified_ts);
-                app.global_search.apply_created_metadata(&path, created_ts);
-
-                if was_tooltip_request {
-                    app.global_search
-                        .metadata_cache
-                        .put(path.clone(), modified_ts);
-                    if let Some(len) = size {
-                        app.global_search.size_cache.put(path, Some(len));
-                    }
-                }
+                app.global_search
+                    .apply_tooltip_metadata(path, size, modified_ts, created_ts);
             }
             Ok(crate::app::global_search_state::TooltipResponse::Thumbnail {
                 path,

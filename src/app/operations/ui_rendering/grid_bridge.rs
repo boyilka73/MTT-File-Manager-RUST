@@ -129,6 +129,8 @@ impl ImageViewerApp {
         // Keyboard navigation (ONLY when not renaming and media is NOT focused)
         if !self.suppress_file_panel_keyboard
             && !self.global_search.active
+            && self.folder_export.is_none()
+            && self.batch_rename_state.is_none()
             && !self.navigation_state.show_settings_window
             && self.rectangle_selection_state.is_none()
             && ui.input(|input| {
@@ -263,7 +265,8 @@ impl ImageViewerApp {
         let renaming_state = self.renaming_state.clone();
         let focus_rename = self.focus_rename;
         let folder_icon_texture = self.cache_manager.folder_icon_texture.clone();
-        let computer_icon = self.cache_manager.computer_icon.clone();
+        let computer_icon =
+            self.computer_icon_in(ui.ctx(), crate::domain::icon_area::IconArea::ListPlaces);
 
         let shared_visible_paths = if self.dual_panel_enabled {
             self.visible_grid_paths_snapshot()

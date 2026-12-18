@@ -16,6 +16,8 @@ pub const PAPER_SHEET_PNG: &[u8] = include_bytes!("../assets/paper_sheet.png");
 
 // Embed SVG icons
 pub const ICON_BROOM: &[u8] = include_bytes!("../assets/broom_new.svg");
+// Lucide `command` glyph, shown in every icon pack (see assets/icons/ICON-PACKS.md).
+pub const ICON_COMMAND: &[u8] = include_bytes!("../assets/icons/command.svg");
 pub const ICON_COMPRESS: &[u8] = include_bytes!("../assets/icons/compress.svg");
 pub const ICON_COPY: &[u8] = include_bytes!("../assets/icons/copy_duotone_black_blue_lighter2.svg");
 pub const ICON_CUT: &[u8] = include_bytes!("../assets/icons/cut_duotone_black_blue_lighter2.svg");
@@ -72,10 +74,21 @@ pub const ICON_VIEW_MILLER: &[u8] = include_bytes!("../assets/icons/view_miller.
 pub const ICON_VOL_HIGH: &[u8] = include_bytes!("../assets/icons/vol_high.svg");
 pub const ICON_VOL_MUTE: &[u8] = include_bytes!("../assets/icons/vol_mute.svg");
 
+pub(crate) mod icon_packs;
+
+/// SVG bytes of `name` in `style`, falling back to the default (Windows) icon.
+pub fn icon_svg(
+    style: crate::domain::icon_pack::IconStyle,
+    name: &str,
+) -> Option<std::borrow::Cow<'static, [u8]>> {
+    icon_packs::svg(style, name).or_else(|| get_icon(name).map(std::borrow::Cow::Borrowed))
+}
+
 /// Get embedded SVG icon by name
 pub fn get_icon(name: &str) -> Option<&'static [u8]> {
     match name {
         "broom" => Some(ICON_BROOM),
+        "command" => Some(ICON_COMMAND),
         "compress" => Some(ICON_COMPRESS),
         "copy" => Some(ICON_COPY),
         "cut" => Some(ICON_CUT),

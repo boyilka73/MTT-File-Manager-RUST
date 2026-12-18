@@ -1,44 +1,51 @@
 //! Global search overlay modal (Spotlight-style).
 //! Activated via Ctrl+Shift+F or the secondary toolbar button.
 
-use crate::app::global_search_state::{
-    GlobalSearchCategory, GlobalSearchSortMode, GlobalSearchTagFilter, RegexSearchError,
-};
+use crate::app::global_search_state::GlobalSearchInteractionTarget;
 use crate::app::state::ImageViewerApp;
+use crate::ui::components::settings_ui;
 use crate::ui::theme;
-use date_filter::{
-    date_input_to_unix_ts, date_input_to_unix_ts_end_of_day, format_date_input,
-    formatted_date_cursor_index,
-};
 use eframe::egui;
-use filters::{category_label, format_exact_number};
-use mtt_search_protocol::search_pattern::SearchMode;
-use rust_i18n::t;
 use std::time::Duration;
 
 pub(crate) mod actions;
+mod active_filters;
+mod category_bar;
 pub(crate) mod date_filter;
 mod engine_picker;
+mod everything_list;
+mod filter_panel;
 pub(crate) mod filters;
+mod footer;
+mod header;
+mod index_status;
 mod keyboard;
 mod layout;
 mod query_dispatch;
 mod result_row;
 mod results_panel;
+mod results_toolbar;
 mod scrollbar;
+mod search_field;
+mod search_status;
+mod tagged_results;
 
 /// A few screens of rows: small enough to reach the screen first. The worker
 /// prefetches the rest of a full page right after it.
 const INITIAL_PAGE_LIMIT: u32 = 100;
 const BACKDROP_ALPHA: u8 = 72;
 const SEARCH_LOADING_TIMEOUT_MS: u64 = 12_000;
-const SERVICE_STARTUP_GRACE_SECS: u64 = 8;
 
 pub(crate) fn modal_layer_id() -> egui::LayerId {
     egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("global_search_modal"),
     )
+}
+
+/// A new search window starts with every drop-down closed.
+pub(crate) fn reset_popups(ctx: &egui::Context) {
+    filter_panel::close_popups(ctx);
 }
 
 /// Render the global search overlay. Returns true if the overlay should remain open.
@@ -51,10 +58,6 @@ pub fn render_global_search_overlay(app: &mut ImageViewerApp, ctx: &egui::Contex
     }
 
     let screen_rect = ctx.viewport_rect();
-
-    // Modal window dimensions
-    let modal_width = (screen_rect.width() * 0.40).clamp(360.0, 640.0);
-    let modal_max_height = (screen_rect.height() * 0.72).clamp(400.0, 780.0);
 
     // Full-screen interaction blocker + lighter backdrop.
     // This prevents click/drag/scroll leakage to the main app while modal is open.
@@ -97,8 +100,7 @@ pub fn render_global_search_overlay(app: &mut ImageViewerApp, ctx: &egui::Contex
             return;
         }
         if app.global_search.rename_state.take().is_some() {
-            app.global_search.interaction_target =
-                crate::app::global_search_state::GlobalSearchInteractionTarget::Results;
+            app.global_search.interaction_target = GlobalSearchInteractionTarget::Results;
             ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
             return;
         }
@@ -117,329 +119,97 @@ pub fn render_global_search_overlay(app: &mut ImageViewerApp, ctx: &egui::Contex
             .send(crate::workers::global_search_worker::GlobalSearchRequest::CheckStatus);
     }
 
-    // Render modal
+    let modal_size = layout::modal_size(screen_rect);
+    let mut close = false;
     let modal = layout::centered_modal_area(screen_rect).show(ctx, |ui| {
-        let hover_color = if ui.visuals().dark_mode {
-            theme::color_dark_hover()
-        } else {
-            theme::color_hover()
-        };
-        let dark_mode = ui.visuals().dark_mode;
+        let colors = theme::settings_colors(ui.ctx());
+        let hover_color = theme::selection_hover_color(ui.ctx());
         ui.visuals_mut().selection.bg_fill = theme::selection_color(ui.ctx());
         ui.visuals_mut().selection.stroke =
             egui::Stroke::new(0.0, theme::selection_text_color(ui.ctx()));
-        ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::NONE;
-        ui.visuals_mut().widgets.hovered.bg_fill = hover_color;
-        ui.visuals_mut().widgets.hovered.weak_bg_fill = hover_color;
+        settings_ui::use_card_control_colors(ui, &colors);
+        ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.0, colors.card_border);
         ui.visuals_mut().widgets.hovered.bg_stroke =
             egui::Stroke::new(1.0, theme::accent_color(ui.ctx()));
-        ui.visuals_mut().widgets.active.bg_fill = hover_color;
-        ui.visuals_mut().widgets.active.weak_bg_fill = hover_color;
         ui.visuals_mut().widgets.active.bg_stroke =
             egui::Stroke::new(1.0, theme::accent_color(ui.ctx()));
 
-        egui::Frame::window(ui.style())
-            .fill(if dark_mode {
-                theme::palette::surface(ui.ctx(), egui::Color32::from_rgb(43, 43, 43))
-            } else {
-                egui::Color32::from_rgb(246, 246, 246)
-            })
-            .stroke(egui::Stroke::new(
-                1.0,
-                if dark_mode {
-                    theme::palette::border(ui.ctx(), egui::Color32::from_gray(70))
-                } else {
-                    egui::Color32::from_gray(220)
-                },
-            ))
-            .inner_margin(egui::Margin::same(16))
-            .corner_radius(10.0)
+        egui::Frame::new()
+            .fill(colors.content)
+            .stroke(egui::Stroke::new(1.0, colors.card_border))
+            .corner_radius(layout::WINDOW_RADIUS)
             .shadow(egui::epaint::Shadow {
-                spread: 8,
+                spread: 4,
                 blur: 24,
-                color: egui::Color32::from_black_alpha(70),
+                color: egui::Color32::from_black_alpha(60),
                 offset: [0, 8],
             })
             .show(ui, |ui| {
-                ui.set_width(modal_width - 32.0);
-                ui.set_min_height(modal_max_height - 32.0);
+                ui.set_width(modal_size.x);
+                ui.set_height(modal_size.y);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                close = header::render(ui, app);
+                layout::divider(ui);
 
-                // Header
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        egui::RichText::new(&*t!("search.title"))
-                            .size(16.0)
-                            .strong(),
-                    );
-                    ui.add_space(10.0);
-
-                    if !engine_picker::render(ui, app) {
-                        return;
-                    }
-                    if !app.global_search.available {
-                        let service_starting = app.global_search.opened_at.elapsed()
-                            < Duration::from_secs(SERVICE_STARTUP_GRACE_SECS);
-                        ui.label(
-                            egui::RichText::new(if service_starting {
-                                t!("search.service_starting")
-                            } else {
-                                t!("search.service_offline")
-                            })
-                            .size(11.0)
-                            .color(if service_starting {
-                                egui::Color32::from_gray(120)
-                            } else {
-                                egui::Color32::from_rgb(200, 80, 80)
-                            }),
-                        );
-                        if !service_starting {
-                            render_service_fix_button(ui, app);
-                        }
-                    } else if app.global_search.total_indexed == 0 {
-                        ui.label(
-                            egui::RichText::new(&*t!("search.index_preparing"))
-                                .size(11.0)
-                                .color(egui::Color32::from_gray(120)),
-                        );
-                    } else {
-                        let headline = if app.global_search.indexing_in_progress {
-                            t!(
-                                "search.indexing_files",
-                                count = format_exact_number(app.global_search.total_indexed)
-                            )
-                        } else {
-                            t!(
-                                "search.indexed_files",
-                                count = format_exact_number(app.global_search.total_indexed)
-                            )
-                        };
-                        ui.label(
-                            egui::RichText::new(headline)
-                                .size(11.0)
-                                .color(egui::Color32::from_gray(120)),
-                        );
-                    }
-                });
-
-                ui.add_space(8.0);
-
-                // Search input (custom container with magnifying glass icon)
-                let input_height = 32.0;
-                // The regex toggle sits outside the field, to its right.
-                let regex_size = egui::vec2(input_height, input_height);
-                let regex_gap = 6.0;
-                let full_width = ui.available_width();
-                let (search_rect, container_resp) = ui.allocate_exact_size(
-                    egui::vec2(
-                        (full_width - regex_size.x - regex_gap).max(1.0),
-                        input_height,
-                    ),
-                    egui::Sense::click_and_drag(),
-                );
-                let regex_rect = egui::Rect::from_min_size(
-                    egui::pos2(search_rect.right() + regex_gap, search_rect.top()),
-                    regex_size,
-                );
-
-                // Draw background and border
-                let input_fill = if dark_mode {
-                    theme::palette::raised(ui.ctx(), egui::Color32::from_gray(50))
-                } else {
-                    egui::Color32::WHITE
-                };
-                let input_stroke = egui::Stroke::new(
-                    1.0,
-                    if dark_mode {
-                        egui::Color32::from_gray(72)
-                    } else {
-                        egui::Color32::from_gray(214)
-                    },
-                );
-                ui.painter().rect_filled(search_rect, 8.0, input_fill);
-                ui.painter()
-                    .rect_stroke(search_rect, 8.0, input_stroke, egui::StrokeKind::Inside);
-
-                let mut search_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(search_rect)
-                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                );
-
-                // Left padding + magnifying glass icon
-                search_ui.add_space(8.0);
-                crate::ui::svg_icons::icon_image(
-                    &mut search_ui,
-                    &mut app.svg_icon_manager,
-                    "search",
-                    16.0,
-                );
-                search_ui.add_space(6.0);
-
-                // Text input
-                let has_text = !app.global_search.query.is_empty();
-                let clear_btn_space = if has_text { 22.0 + 4.0 } else { 0.0 };
-                let regex_enabled = app.global_search.search_mode == SearchMode::Regex;
-                let text_available_w =
-                    (search_ui.available_width() - 8.0 - clear_btn_space).max(1.0);
-                let hint = egui::RichText::new(if regex_enabled {
-                    t!("search.regex_placeholder")
-                } else {
-                    t!("search.placeholder")
-                })
-                .color(egui::Color32::from_gray(120));
-                let mut search_resp = search_ui.add_sized(
-                    egui::vec2(text_available_w, input_height - 2.0),
-                    egui::TextEdit::singleline(&mut app.global_search.query)
-                        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)))
-                        .hint_text(hint)
-                        .text_color(ui.visuals().text_color())
-                        .vertical_align(egui::Align::Center)
-                        .id_source("global_search_input"),
-                );
-                let search_text_menu = crate::ui::components::inline_rename::add_text_context_menu(
-                    &mut search_ui,
-                    &search_resp,
-                    &mut app.global_search.query,
-                    false,
-                );
-                if search_text_menu.text_changed {
-                    search_resp.mark_changed();
-                }
-
-                let regex_changed = ui
-                    .put(
-                        regex_rect,
-                        egui::Button::selectable(
-                            regex_enabled,
-                            egui::RichText::new(".*").monospace(),
-                        ),
-                    )
-                    .on_hover_ui(|ui| {
-                        ui.strong("Regex");
-                        ui.label(engine_picker::regex_hint(&app.global_search));
+                let filters_before = active_filters::FilterSnapshot::of(&app.global_search);
+                let search_resp = egui::Frame::new()
+                    .inner_margin(egui::Margin {
+                        left: layout::PADDING_X as i8,
+                        right: layout::PADDING_X as i8,
+                        top: 12,
+                        bottom: 8,
                     })
-                    .clicked();
-                if regex_changed {
-                    app.global_search.search_mode = if regex_enabled {
-                        SearchMode::Text
-                    } else {
-                        SearchMode::Regex
-                    };
-                    search_resp.request_focus();
-                }
+                    .show(ui, |ui| {
+                        let response =
+                            search_field::render(ui, app, layout::panel_fits(modal_size.x));
+                        category_bar::render(ui, &mut app.global_search);
+                        active_filters::render(ui, app);
+                        response
+                    })
+                    .inner;
+                query_dispatch::clear_while_empty(&mut app.global_search);
+                layout::divider(ui);
 
-                // Clear button (X)
-                if has_text
-                    && search_ui
-                        .add(
-                            egui::Button::new("\u{2715}")
-                                .frame(false)
-                                .min_size(egui::vec2(18.0, 18.0)),
-                        )
-                        .clicked()
-                {
-                    app.global_search.query.clear();
-                    search_resp.mark_changed();
-                    app.global_search.release_transient_results();
-                    app.global_search.clear_transient_caches();
-                    app.global_search.loading = false;
-                    app.global_search.scroll_offset_y = 0.0;
-                    app.global_search.last_scroll_offset_y = 0.0;
-                    app.global_search.in_flight_query = None;
-                    app.global_search.in_flight_started_at = None;
-                    search_resp.request_focus();
+                let footer_height = layout::FOOTER_HEIGHT + 1.0;
+                let (body, _) = ui.allocate_exact_size(
+                    egui::vec2(
+                        ui.available_width(),
+                        (ui.available_height() - footer_height).max(1.0),
+                    ),
+                    egui::Sense::hover(),
+                );
+                let (panel, results) =
+                    layout::body_columns(body, app.global_search.view.filters_panel_visible);
+                match panel {
+                    Some(panel) => filter_panel::render(ui, app, panel),
+                    None => filter_panel::close_popups(ctx),
                 }
-                let search_changed = search_resp.changed() || regex_changed;
+                filters_before.apply_changes(&mut app.global_search, ctx);
 
-                // Focus input when clicking empty container area
-                if container_resp.clicked() {
-                    search_resp.request_focus();
-                    app.global_search.interaction_target =
-                        crate::app::global_search_state::GlobalSearchInteractionTarget::SearchInput;
-                }
-
-                // Auto-focus on open
-                if app.global_search.focus_request {
-                    search_resp.request_focus();
-                    app.global_search.interaction_target =
-                        crate::app::global_search_state::GlobalSearchInteractionTarget::SearchInput;
-                    app.global_search.focus_request = false;
-                }
-
-                if search_resp.clicked()
-                    || search_resp.gained_focus()
-                    || search_changed
-                    || search_text_menu.menu_active
-                {
-                    app.global_search.interaction_target =
-                        crate::app::global_search_state::GlobalSearchInteractionTarget::SearchInput;
-                    app.global_search.rename_state = None;
-                }
-
-                // A change of mode is a new query even if the text is unchanged.
-                if search_changed && !app.global_search.query.is_empty() {
-                    query_dispatch::schedule_typed_query(
-                        &mut app.global_search,
-                        std::time::Instant::now(),
-                    );
-                    if app.context_menu.origin
-                        == crate::application::context_menu::ContextMenuOrigin::GlobalSearch
-                    {
-                        app.context_menu.close();
-                    }
-                } else if app.global_search.query.is_empty() {
-                    if search_changed {
-                        app.global_search.invalidate_search();
-                    }
-                    app.global_search.regex_error = None;
-                    app.global_search.result_source = None;
-                    app.global_search.release_transient_results();
-                    app.global_search.clear_transient_caches();
-                    app.global_search.loading = false;
-                    app.global_search.requested_offset = 0;
-                    app.global_search.requested_limit = INITIAL_PAGE_LIMIT;
-                    app.global_search.pending_query_dispatch_at = None;
-                    app.global_search.pending_query_typed_at = None;
-                    app.global_search.first_page_to_render = None;
-                    app.global_search.scroll_offset_y = 0.0;
-                    app.global_search.last_scroll_offset_y = 0.0;
-                    app.global_search.in_flight_query = None;
-                    app.global_search.in_flight_started_at = None;
-                    app.global_search.min_size_mb = None;
-                    app.global_search.max_size_mb = None;
-                    app.global_search.created_after = None;
-                    app.global_search.created_before = None;
-                    app.global_search.created_after_text.clear();
-                    app.global_search.created_before_text.clear();
-                }
-
-                ui.add_space(8.0);
-                render_filter_controls(ui, app);
                 query_dispatch::sync_everything_tags(app);
                 query_dispatch::refilter_if_changed(&mut app.global_search, ctx);
                 // Process this frame's edits and filters before dispatch.
                 query_dispatch::dispatch_if_due(&mut app.global_search, ctx);
-                ui.add_space(8.0);
-
-                results_panel::render_results_panel(
-                    ui,
-                    app,
-                    ctx,
-                    modal_max_height,
-                    theme::selection_hover_color(ui.ctx()),
-                );
+                if app.global_search.pending_query_dispatch_at.is_none() {
+                    everything_list::follow_sort(&mut app.global_search, ctx);
+                }
+                everything_list::poll(&mut app.global_search);
+                results_panel::render_results_panel(ui, app, ctx, results, hover_color);
                 if let Some(trace) = app.global_search.first_page_to_render.take() {
                     trace.stage("page_rendered");
                 }
+
+                layout::divider(ui);
+                footer::render(ui, app);
                 if app.global_search.interaction_target
-                    != crate::app::global_search_state::GlobalSearchInteractionTarget::SearchInput
+                    != GlobalSearchInteractionTarget::SearchInput
                     && search_resp.has_focus()
                 {
                     search_resp.surrender_focus();
                 }
             });
     });
-    if backdrop_click.is_some_and(|pos| !modal.response.rect.contains(pos)) {
+    if close || backdrop_click.is_some_and(|pos| !modal.response.rect.contains(pos)) {
         app.close_global_search();
     }
 }

@@ -301,6 +301,12 @@ pub struct ImageViewerApp {
     pub is_loading_folder: bool,
     pub loading_started_at: Instant, // Track when loading started for timeout safety
     pub(crate) recycle_bin_refresh_pending_at: Option<Instant>,
+    /// Fingerprint of this account's bin directories when the view last
+    /// loaded; a change notification reloads only if it differs.
+    pub(crate) recycle_bin_fingerprint: Option<u64>,
+    /// A fingerprint being computed, and whether a difference must reload.
+    pub(crate) recycle_bin_fingerprint_check:
+        Option<(std::sync::mpsc::Receiver<Option<u64>>, bool)>,
 
     // Async rebuild (filter/sort) to keep UI smooth during heavy loads
     pub items_rebuild_sender: Sender<ItemsRebuildResult>,
@@ -449,6 +455,8 @@ pub struct ImageViewerApp {
     pub last_metadata_path: Option<PathBuf>,
     pub show_left_sidebar: bool,
     pub show_preview_panel: bool,
+    /// Whether each auto-hidden sidebar is currently open over the content.
+    pub(crate) sidebar_reveal: crate::app::sidebar_autohide::SidebarReveal,
 
     pub total_items: usize,
 
@@ -488,6 +496,8 @@ pub struct ImageViewerApp {
 
     // BATCH RENAME STATE
     pub batch_rename_state: Option<crate::app::batch_rename::BatchRenameState>,
+    /// MTT's own Properties windows.
+    pub properties_windows: crate::app::properties::PropertiesWindows,
     pub(crate) folder_export: Option<crate::app::folder_export_state::FolderExportState>,
 
     // VIM MODAL STATE (Stage 2, `crates/config_vim`)
@@ -676,6 +686,9 @@ pub struct ImageViewerApp {
 
     /// Path to select and scroll to after folder reload completes (e.g., after rename)
     pub pending_select_path: Option<PathBuf>,
+    /// Recycle Bin items that were selected before a refresh, selected again
+    /// as they load.
+    pub(crate) pending_recycle_bin_selection: Option<FxHashSet<PathBuf>>,
 
     // Throttle for keyboard navigation (prevents scroll desync when holding arrow keys)
     pub last_keyboard_nav: Instant,
@@ -836,6 +849,10 @@ pub struct ImageViewerApp {
     // and flush no more than once per second.
     pub preferences_dirty: bool,
     pub(crate) global_search_engine_dirty: bool,
+    /// The folder-size setting for unindexed drives changed in this window.
+    pub(crate) folder_size_policy_dirty: bool,
+    /// Drives without folder sizes when last checked, one bit per letter.
+    pub(crate) folder_size_unavailable_drives: u32,
     pub preferences_last_save: Instant,
 
     // Media player volume â€” session-level (updated on slider/keyboard changes, saved to disk on exit)
@@ -843,8 +860,12 @@ pub struct ImageViewerApp {
     // User-selected theme (Light / Dark / System)
     pub theme_mode: ThemeMode,
     pub folder_appearance: crate::domain::folder_appearance::FolderAppearance,
+    pub icon_pack: crate::domain::icon_pack::IconPack,
+    pub icon_weight: crate::domain::icon_pack::IconWeight,
+    pub icon_areas: crate::domain::icon_area::IconAreas,
+    pub show_thumbnails: bool,
+    pub show_folder_previews: bool,
     pub list_stripes_enabled: bool,
-    pub date_age_colors_enabled: bool,
     /// Красить правилом только имя файла, а не всю строку.
     pub color_rules_name_only: bool,
     /// Сочность подсветки строки под цвет правила (0..100).
@@ -853,6 +874,9 @@ pub struct ImageViewerApp {
     pub theme_text_contrast: crate::ui::text_contrast::TextContrast,
     /// Число делений магнитной сетки `Quadro-View` (2..64).
     pub workspace_snap_divisions: u32,
+    pub(crate) date_age_colors: crate::ui::date_age_colors::DateAgePreferences,
+    pub(crate) drive_usage_colors: crate::ui::drive_usage_colors::DriveUsageColors,
+    pub(crate) file_type_colors: crate::ui::file_type_colors::FileTypeColors,
     pub always_on_top: bool,
     pub(crate) clipboard_highlights: crate::ui::clipboard_feedback::HighlightPreferences,
     pub interface_scale: f32,
@@ -974,6 +998,10 @@ pub struct ImageViewerApp {
 
     // CLEANUP FEATURE (scan → review → delete junk files/folders)
     pub cleanup_state: crate::app::cleanup_state::CleanupState,
+
+    // RECYCLE BIN CHECK AND REPAIR (scan → review → recover or delete)
+    pub(crate) recycle_bin_repair_state:
+        crate::app::recycle_bin_repair_state::RecycleBinRepairState,
 
     // BULK THUMBNAIL SCAN
     pub bulk_thumbnail_scanning: Arc<AtomicBool>,

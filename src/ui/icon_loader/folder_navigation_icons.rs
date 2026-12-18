@@ -1,7 +1,10 @@
 use super::*;
+use crate::domain::icon_area::IconArea;
 use std::path::Path;
 
-fn uses_native_icon(path: &str, registered: bool) -> bool {
+/// Drives, network roots, special and provider folders keep their Windows icon;
+/// other folders show the selected folder artwork.
+pub(crate) fn uses_native_icon(path: &str, registered: bool) -> bool {
     let drive = path
         .strip_prefix(r"\\?\")
         .unwrap_or(path)
@@ -15,19 +18,54 @@ fn uses_native_icon(path: &str, registered: bool) -> bool {
 
 impl IconLoader {
     /// Quick Access and tabs share the selected artwork, not cached native yellow folders.
+    /// An archive opened as a folder shows its file icon.
     pub fn get_or_load_folder_navigation_icon(
         &mut self,
         ctx: &egui::Context,
+        area: IconArea,
         path: &str,
     ) -> Option<egui::TextureHandle> {
-        if uses_native_icon(path, self.has_registered_folder_icon(path)) {
-            self.get_or_load_registered_folder_icon(ctx, path)
-                .or_else(|| self.get_or_load_folder_path_icon(ctx, path))
-        } else {
-            self.folder_icon()
-                .cloned()
-                .or_else(|| self.get_or_load_folder_path_icon(ctx, path))
+        let archive_icon =
+            crate::domain::file_entry::is_archive_extension(path.trim_end_matches(['\\', '/']))
+                .then(|| self.archive_navigation_icon(ctx, area, path))
+                .flatten();
+        if archive_icon.is_some() {
+            return archive_icon;
         }
+        if uses_native_icon(path, self.has_registered_folder_icon(path)) {
+            self.get_or_load_registered_folder_icon(ctx, area, path)
+                .or_else(|| self.get_or_load_folder_path_icon(ctx, area, path))
+        } else {
+            crate::ui::icon_pack::folder_texture(ctx, area)
+                .or_else(|| self.native_folder_icon().cloned())
+                .or_else(|| self.get_or_load_folder_path_icon(ctx, area, path))
+        }
+    }
+
+    /// Tabs and Quick Access show archives like list files ("Files" area);
+    /// other areas keep their own pack choice.
+    fn archive_navigation_icon(
+        &mut self,
+        ctx: &egui::Context,
+        area: IconArea,
+        path: &str,
+    ) -> Option<egui::TextureHandle> {
+        let pack_area = if area == IconArea::Folders {
+            IconArea::Files
+        } else {
+            area
+        };
+        crate::ui::icon_pack::id_texture(
+            ctx,
+            pack_area,
+            crate::ui::icon_pack::IconId::FileArchive,
+            IconSize::Large,
+        )
+        // Archive icons are shared per extension and cached after the first
+        // lookup, so a blocking extraction is cheap here.
+        .or_else(|| {
+            self.get_or_load_shell_icon_sized(ctx, Path::new(path), IconSize::Large, false, true)
+        })
     }
 }
 
@@ -61,11 +99,79 @@ mod tests {
             loader.set_folder_icon(&ctx, &pixels, width, height);
             let selected = loader.folder_icon().unwrap().id();
             let icon = loader
-                .get_or_load_folder_navigation_icon(&ctx, path)
+                .get_or_load_folder_navigation_icon(
+                    &ctx,
+                    crate::domain::icon_area::IconArea::Folders,
+                    path,
+                )
                 .unwrap();
             assert_eq!(icon.id(), selected, "{appearance:?}");
             assert_ne!(icon.id(), native.id());
         }
+    }
+
+    #[test]
+    fn tabs_follow_the_icon_pack_and_its_tabs_area() {
+        use crate::domain::icon_area::{IconArea, IconAreas};
+        use crate::domain::icon_pack::{IconPack, IconStyle};
+        let ctx = egui::Context::default();
+        let mut loader = IconLoader::new();
+        loader.set_folder_icon(&ctx, &[70, 93, 112, 255], 1, 1);
+        let style = IconStyle {
+            pack: IconPack::Lucide,
+            ..IconStyle::default()
+        };
+        let path = r"C:\Library\Folder";
+        crate::ui::icon_pack::remember(&ctx, style, IconAreas::ALL);
+        let icon = loader
+            .get_or_load_folder_navigation_icon(&ctx, IconArea::Folders, path)
+            .unwrap();
+        let pack = crate::ui::icon_pack::folder_texture(&ctx, IconArea::Folders).unwrap();
+        assert_eq!(icon.id(), pack.id());
+
+        let mut areas = IconAreas::ALL;
+        areas.set(IconArea::Folders, false);
+        crate::ui::icon_pack::remember(&ctx, style, areas);
+        let icon = loader
+            .get_or_load_folder_navigation_icon(&ctx, IconArea::Folders, path)
+            .unwrap();
+        assert_eq!(icon.id(), loader.native_folder_icon().unwrap().id());
+    }
+
+    #[test]
+    fn archive_tabs_follow_the_files_area() {
+        use crate::domain::icon_area::IconAreas;
+        use crate::domain::icon_pack::{IconPack, IconStyle};
+        let ctx = egui::Context::default();
+        let mut loader = IconLoader::new();
+        loader.set_folder_icon(&ctx, &[70, 93, 112, 255], 1, 1);
+        let style = IconStyle {
+            pack: IconPack::Lucide,
+            ..IconStyle::default()
+        };
+        let path = r"D:\Downloads\file.zip";
+        let pack_archive = || {
+            crate::ui::icon_pack::id_texture(
+                &ctx,
+                IconArea::Files,
+                crate::ui::icon_pack::IconId::FileArchive,
+                IconSize::Large,
+            )
+        };
+
+        crate::ui::icon_pack::remember(&ctx, style, IconAreas::ALL);
+        let icon = loader
+            .get_or_load_folder_navigation_icon(&ctx, IconArea::Folders, path)
+            .unwrap();
+        assert_eq!(icon.id(), pack_archive().unwrap().id());
+
+        let mut areas = IconAreas::ALL;
+        areas.set(IconArea::Files, false);
+        crate::ui::icon_pack::remember(&ctx, style, areas);
+        let icon = loader.get_or_load_folder_navigation_icon(&ctx, IconArea::Folders, path);
+        let pack_folder = crate::ui::icon_pack::folder_texture(&ctx, IconArea::Folders);
+        assert!(pack_archive().is_none());
+        assert_ne!(icon.map(|t| t.id()), pack_folder.map(|t| t.id()));
     }
 
     #[test]
@@ -102,7 +208,11 @@ mod tests {
                 loader.drive_icon_cache.put(key, native.clone());
             }
             let icon = loader
-                .get_or_load_folder_navigation_icon(&ctx, path)
+                .get_or_load_folder_navigation_icon(
+                    &ctx,
+                    crate::domain::icon_area::IconArea::Folders,
+                    path,
+                )
                 .unwrap();
             assert_eq!(icon.id(), native.id());
             assert_ne!(icon.id(), loader.folder_icon().unwrap().id());

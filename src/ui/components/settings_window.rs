@@ -1,19 +1,20 @@
 use crate::app::navigation_state::SettingsSection;
 use crate::app::ImageViewerApp;
-use crate::ui::components::settings_ui;
 use crate::ui::theme;
-use eframe::egui::{self, Color32, Margin, RichText, Stroke};
-use rust_i18n::t;
+use eframe::egui::{self, Color32, Margin, Stroke};
 
 const BACKDROP_ALPHA: u8 = 72;
-const SIDEBAR_WIDTH: f32 = 200.0;
+const SIDEBAR_WIDTH: f32 = 220.0;
+const WINDOW_RADIUS: f32 = 10.0;
 
 mod body_scroll;
 mod content_scroll;
 mod geometry;
 mod keyboard;
+mod sidebar;
 mod title_bar;
 use keyboard::settings_escape_closes_window;
+use sidebar::render_settings_sidebar;
 use title_bar::render_settings_title_bar;
 #[cfg(test)]
 mod tests;
@@ -96,24 +97,13 @@ pub fn render_settings_window(
     }
 
     let dark_mode = ctx.global_style().visuals.dark_mode;
-    let bg_color = if dark_mode {
-        theme::palette::surface(ctx, Color32::from_rgb(43, 43, 43))
-    } else {
-        Color32::from_rgb(246, 246, 246)
-    };
+    let colors = theme::settings_colors(ctx);
 
     let frame = egui::Frame::new()
         .inner_margin(Margin::same(0))
-        .corner_radius(10.0)
-        .fill(bg_color)
-        .stroke(Stroke::new(
-            1.0,
-            if dark_mode {
-                theme::palette::border(ctx, Color32::from_gray(70))
-            } else {
-                Color32::from_gray(220)
-            },
-        ))
+        .corner_radius(WINDOW_RADIUS)
+        .fill(colors.sidebar)
+        .stroke(Stroke::new(1.0, colors.card_border))
         .shadow(egui::epaint::Shadow {
             spread: 8,
             blur: 24,
@@ -138,6 +128,10 @@ pub fn render_settings_window(
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
 
             render_settings_title_bar(ui, app, dark_mode, &mut keep_open);
+            let (divider, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+            ui.painter()
+                .hline(divider.x_range(), divider.center().y, (1.0, colors.card_border));
             geometry::block_content_drag(ui);
 
             body_scroll::show(ui, |ui| ui.horizontal_top(|ui| {
@@ -148,7 +142,7 @@ pub fn render_settings_window(
                     |ui| {
                         egui::Frame::new()
                             .inner_margin(Margin {
-                                left: 16,
+                                left: 12,
                                 right: 12,
                                 top: 4,
                                 bottom: 8,
@@ -170,26 +164,26 @@ pub fn render_settings_window(
 
                 let (sep_rect, _) =
                     ui.allocate_exact_size(egui::vec2(1.0, panel_height), egui::Sense::hover());
-                ui.painter().rect_filled(
-                    sep_rect,
-                    0.0,
-                    if dark_mode {
-                        theme::palette::border(ui.ctx(), Color32::from_gray(65))
-                    } else {
-                        Color32::from_gray(225)
-                    },
-                );
+                ui.painter().rect_filled(sep_rect, 0.0, colors.card_border);
 
                 let content_size = egui::vec2(ui.available_width(), panel_height);
                 ui.allocate_ui_with_layout(
                     content_size,
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
+                        ui.painter().rect_filled(
+                            ui.max_rect(),
+                            egui::CornerRadius {
+                                se: WINDOW_RADIUS as u8,
+                                ..Default::default()
+                            },
+                            colors.content,
+                        );
                         egui::Frame::new()
                             .inner_margin(Margin {
-                                left: 24,
-                                right: 20,
-                                top: 12,
+                                left: 28,
+                                right: 24,
+                                top: 20,
                                 bottom: 16,
                             })
                             .show(ui, |ui| {
@@ -206,37 +200,19 @@ pub fn render_settings_window(
                                             default_file_manager_action = general.default_file_manager_action;
                                             win_e_action = general.win_e_action;
                                         }
+                                        SettingsSection::FileBrowsing => {
+                                            crate::ui::components::explorer_settings::render(ui, app);
+                                        }
+                                        SettingsSection::FileOperations => {
+                                            crate::ui::components::copy_engine_settings::render(ui, app);
+                                        }
                                         SettingsSection::Appearance => {
                                             theme_changed |= crate::ui::components::appearance_settings::render_appearance_page(ui, app);
                                         }
                                         SettingsSection::Diagnostics => {
-                                            settings_ui::section_header(ui, &t!("settings.diagnostics"), &t!("settings.diagnostics_description"));
-                                            if settings_ui::toggle_row(ui, &t!("settings.diagnostics_enable"), &mut app.diagnostic_mode) {
-                                                diagnostic_mode_changed = true;
-                                            }
-                                            ui.add_space(10.0);
-                                            if ui.button(t!("settings.diagnostics_open_folder")).clicked() {
-                                                open_diagnostic_folder = true;
-                                            }
-                                            ui.add_space(12.0);
-                                            ui.group(|ui| {
-                                                ui.set_width(ui.available_width());
-                                                ui.label(
-                                                    RichText::new(
-                                                        t!("settings.diagnostics_privacy_title").to_string(),
-                                                    )
-                                                    .strong()
-                                                    .color(theme::text_color(ui.ctx())),
-                                                );
-                                                ui.add_space(4.0);
-                                                ui.label(RichText::new(t!("settings.diagnostics_privacy_scope")).color(theme::secondary_text_color(ui.ctx())));
-                                                ui.add_space(4.0);
-                                                ui.label(RichText::new(t!("settings.diagnostics_privacy_excludes")).color(theme::secondary_text_color(ui.ctx())));
-                                                ui.add_space(4.0);
-                                                ui.label(RichText::new(t!("settings.diagnostics_privacy_transmission")).color(theme::secondary_text_color(ui.ctx())));
-                                            });
-                                            ui.add_space(6.0);
-                                            ui.label(RichText::new(t!("settings.diagnostics_note")).color(theme::secondary_text_color(ui.ctx())));
+                                            let diagnostics = crate::ui::components::diagnostics_settings::render(ui, &mut app.diagnostic_mode);
+                                            diagnostic_mode_changed |= diagnostics.mode_changed;
+                                            open_diagnostic_folder |= diagnostics.open_folder;
                                         }
                                         SettingsSection::Graphics => {
                                             let (backend, interpolation) = crate::ui::components::backend_settings::render_backend_settings_section(
@@ -275,6 +251,9 @@ pub fn render_settings_window(
                                         }
                                         SettingsSection::Organizer => {
                                             crate::ui::components::organizer_settings::render_organizer_settings_section(ui, app);
+                                        }
+                                        SettingsSection::Indexing => {
+                                            crate::ui::components::indexing_settings::render_indexing_settings_section(ui, app);
                                         }
                                         SettingsSection::VirtualDrives => {
                                             crate::ui::components::virtual_drive_settings::render_virtual_drive_settings_section(ui);
@@ -326,88 +305,5 @@ pub fn render_settings_window(
         open_diagnostic_folder,
         default_file_manager_action,
         win_e_action,
-    }
-}
-
-fn render_settings_sidebar(ui: &mut egui::Ui, active_section: &mut SettingsSection) {
-    ui.spacing_mut().item_spacing.y = 4.0;
-    ui.add_space(8.0);
-
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.general"),
-        *active_section == SettingsSection::General,
-    ) {
-        *active_section = SettingsSection::General;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.appearance"),
-        *active_section == SettingsSection::Appearance,
-    ) {
-        *active_section = SettingsSection::Appearance;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.diagnostics"),
-        *active_section == SettingsSection::Diagnostics,
-    ) {
-        *active_section = SettingsSection::Diagnostics;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.graphics"),
-        *active_section == SettingsSection::Graphics,
-    ) {
-        *active_section = SettingsSection::Graphics;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.shortcuts"),
-        *active_section == SettingsSection::Shortcuts,
-    ) {
-        *active_section = SettingsSection::Shortcuts;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.tags"),
-        *active_section == SettingsSection::Tags,
-    ) {
-        *active_section = SettingsSection::Tags;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.color_filters"),
-        *active_section == SettingsSection::ColorFilters,
-    ) {
-        *active_section = SettingsSection::ColorFilters;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.themes_page"),
-        *active_section == SettingsSection::Themes,
-    ) {
-        *active_section = SettingsSection::Themes;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.organizer"),
-        *active_section == SettingsSection::Organizer,
-    ) {
-        *active_section = SettingsSection::Organizer;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.virtual_drives"),
-        *active_section == SettingsSection::VirtualDrives,
-    ) {
-        *active_section = SettingsSection::VirtualDrives;
-    }
-    if settings_ui::nav_item(
-        ui,
-        &t!("settings.about"),
-        *active_section == SettingsSection::About,
-    ) {
-        *active_section = SettingsSection::About;
     }
 }

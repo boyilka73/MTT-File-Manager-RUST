@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::shortcuts::ShortcutEditorState;
+use rust_i18n::t;
 
 fn frame(
     ctx: &egui::Context,
@@ -53,12 +54,30 @@ fn click_label(ctx: &egui::Context, section: &mut SettingsSection, label: &str) 
 
 #[test]
 fn appearance_has_its_own_settings_navigation_entry() {
-    let ctx = egui::Context::default();
+    let ctx = crate::ui::components::settings_ui::context_with_icon_font();
     let mut section = SettingsSection::General;
     click_label(&ctx, &mut section, &t!("settings.appearance"));
     assert_eq!(section, SettingsSection::Appearance);
     click_label(&ctx, &mut section, &t!("settings.general"));
     assert_eq!(section, SettingsSection::General);
+}
+
+#[test]
+fn file_browsing_and_file_operations_have_their_own_settings_navigation_entries() {
+    let ctx = crate::ui::components::settings_ui::context_with_icon_font();
+    let mut section = SettingsSection::General;
+    click_label(&ctx, &mut section, &t!("settings.file_browsing"));
+    assert_eq!(section, SettingsSection::FileBrowsing);
+    click_label(&ctx, &mut section, &t!("settings.file_operations"));
+    assert_eq!(section, SettingsSection::FileOperations);
+}
+
+#[test]
+fn indexing_has_its_own_settings_navigation_entry() {
+    let ctx = crate::ui::components::settings_ui::context_with_icon_font();
+    let mut section = SettingsSection::General;
+    click_label(&ctx, &mut section, &t!("settings.indexing"));
+    assert_eq!(section, SettingsSection::Indexing);
 }
 
 #[test]

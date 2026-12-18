@@ -15,6 +15,11 @@ const RECYCLE_BIN_BATCH_SIZE: usize = 32;
 
 impl ImageViewerApp {
     pub fn setup_recycle_bin_view(&mut self) {
+        // The baseline later notifications are compared with. A check in
+        // flight is kept: it decides whether the active view reloads.
+        if self.recycle_bin_fingerprint_check.is_none() {
+            self.spawn_recycle_bin_fingerprint(false);
+        }
         self.active_tag_filter = None;
         self.navigation_state.current_path = RECYCLE_BIN_VIEW_ID.to_string();
         self.navigation_state.is_computer_view = false;
@@ -106,6 +111,8 @@ impl ImageViewerApp {
             self.queue_recycle_bin_refresh();
         }
 
+        self.apply_recycle_bin_fingerprint(ctx);
+
         if !self.has_visible_recycle_bin_view() {
             self.recycle_bin_refresh_pending_at = None;
             return;
@@ -120,23 +127,133 @@ impl ImageViewerApp {
             return;
         }
 
+        if self.recycle_bin_fingerprint_check.is_some() {
+            // Decide once the fingerprint in flight arrives.
+            ctx.request_repaint_after(RECYCLE_BIN_REFRESH_DEBOUNCE);
+            return;
+        }
         self.recycle_bin_refresh_pending_at = None;
-        let refresh_active = self.navigation_state.is_recycle_bin_view;
-        let refresh_inactive = self.dual_panel_enabled
+        // Shell reports bin directories as updated far more often than their
+        // content changes: either panel reloads only on a real difference.
+        self.spawn_recycle_bin_fingerprint(true);
+    }
+
+    fn inactive_shows_recycle_bin(&self) -> bool {
+        self.dual_panel_enabled
             && self
                 .dual_panel_inactive_state
                 .as_ref()
-                .is_some_and(|snapshot| snapshot.is_recycle_bin_view);
+                .is_some_and(|snapshot| snapshot.is_recycle_bin_view)
+    }
 
-        if refresh_active {
-            self.setup_recycle_bin_view();
+    fn spawn_recycle_bin_fingerprint(&mut self, reload_if_changed: bool) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.recycle_bin_fingerprint_check = Some((receiver, reload_if_changed));
+        let ctx = self.ui_ctx.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(crate::infrastructure::windows::recycle_bin::bins::fingerprint());
+            ctx.request_repaint();
+        });
+    }
+
+    /// Records a computed fingerprint and, for a check, reloads every panel
+    /// showing the bin if it changed. An unknown fingerprint always reloads.
+    fn apply_recycle_bin_fingerprint(&mut self, ctx: &eframe::egui::Context) {
+        let Some((receiver, reload_if_changed)) = &self.recycle_bin_fingerprint_check else {
+            return;
+        };
+        let reload_if_changed = *reload_if_changed;
+        let fingerprint = match receiver.try_recv() {
+            Ok(fingerprint) => fingerprint,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        self.recycle_bin_fingerprint_check = None;
+        let changed = fingerprint.is_none() || fingerprint != self.recycle_bin_fingerprint;
+        self.recycle_bin_fingerprint = fingerprint;
+        if !reload_if_changed || !changed {
+            return;
         }
-        if refresh_inactive {
-            self.with_inactive_panel(|app| app.setup_recycle_bin_view());
+        let reload_active = self.navigation_state.is_recycle_bin_view;
+        let reload_inactive = self.inactive_shows_recycle_bin();
+        if reload_active {
+            self.refresh_recycle_bin_view();
         }
-        if refresh_active || refresh_inactive {
+        if reload_inactive {
+            self.with_inactive_panel(|app| app.refresh_inactive_recycle_bin_view());
+        }
+        if reload_active || reload_inactive {
             self.sync_to_tab();
             ctx.request_repaint();
+        }
+    }
+
+    /// The inactive panel's reload, run with its state swapped in. Its
+    /// selection, focus and scroll position are put back at once: the rebuild
+    /// finds the focused item again by path, and items gone since leave the
+    /// selection once the load ends.
+    fn refresh_inactive_recycle_bin_view(&mut self) {
+        let focused = self.selected_file.take();
+        let selection = std::mem::take(&mut self.multi_selection);
+        let scroll = (self.scroll_offset_x, self.scroll_offset_y);
+        self.setup_recycle_bin_view();
+        self.selected_file = focused;
+        self.multi_selection = selection;
+        (self.scroll_offset_x, self.scroll_offset_y) = scroll;
+    }
+
+    /// Drops from the inactive panel's selection the bin items gone after a
+    /// reload, once that reload has loaded everything. The full listing
+    /// decides, not the visible one: a filter only hides items.
+    pub(crate) fn prune_inactive_recycle_bin_selection(&mut self) {
+        if !self.navigation_state.is_recycle_bin_view || self.is_loading_folder {
+            return;
+        }
+        let loaded: std::collections::HashSet<&PathBuf> =
+            self.all_items.iter().map(|item| &item.path).collect();
+        self.multi_selection.retain(|path| loaded.contains(path));
+        if self
+            .selected_file
+            .as_ref()
+            .is_some_and(|focused| !loaded.contains(&focused.path))
+        {
+            self.selected_file = None;
+            self.selected_item = None;
+            self.selected_thumbnail = None;
+            self.selected_metadata = None;
+        }
+    }
+
+    /// Reloads the bin keeping the focused and selected items: a change in
+    /// the bin must not feel like reopening it. The focused item is selected
+    /// and scrolled to again once it loads; items gone since are dropped.
+    fn refresh_recycle_bin_view(&mut self) {
+        let focus = self.selected_file.as_ref().map(|item| item.path.clone());
+        let selection = std::mem::take(&mut self.multi_selection);
+        self.setup_recycle_bin_view();
+        self.pending_select_path = focus;
+        self.pending_recycle_bin_selection = (!selection.is_empty()).then_some(selection);
+    }
+
+    /// Selects again, among the items loaded so far, those selected before a
+    /// refresh. Runs after every rebuild of the list until the load ends.
+    pub(crate) fn restore_pending_recycle_bin_selection(&mut self) {
+        let Some(selection) = &self.pending_recycle_bin_selection else {
+            return;
+        };
+        if !self.navigation_state.is_recycle_bin_view {
+            self.pending_recycle_bin_selection = None;
+            return;
+        }
+        let loaded: Vec<PathBuf> = self
+            .items
+            .iter()
+            .filter(|item| selection.contains(&item.path))
+            .map(|item| item.path.clone())
+            .collect();
+        self.multi_selection.extend(loaded);
+        if !self.is_loading_folder {
+            self.pending_recycle_bin_selection = None;
         }
     }
 

@@ -20,11 +20,12 @@ mod ocr;
 mod render_worker;
 mod renderer;
 mod search;
+mod search_panel;
 mod selection;
 mod sidebar;
+mod status_bar;
 mod toolbar;
 mod viewer_app;
-mod virtual_layout;
 
 /// Maximum PDF file size accepted by the viewer (512 MB).
 const MAX_PDF_FILE_SIZE: u64 = 512 * 1024 * 1024;
@@ -204,6 +205,11 @@ pub fn run_standalone(path: PathBuf) -> eframe::Result<()> {
             cc.egui_ctx.options_mut(|options| {
                 options.input_options.line_scroll_speed = PDF_VIEWER_LINE_SCROLL_SPEED;
             });
+            // Toolbar icons draw from the "icons" family before the system
+            // fonts finish loading in the background.
+            cc.egui_ctx
+                .set_fonts(crate::app::init_workers::font_definitions_with_embedded_icons());
+            crate::viewer_runtime::apply_saved_icon_style(&cc.egui_ctx);
 
             match viewer_app::PdfViewerApp::new(path, dark_mode) {
                 Ok(app) => Ok(Box::new(app)),

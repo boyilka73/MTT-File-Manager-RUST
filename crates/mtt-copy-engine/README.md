@@ -5,7 +5,7 @@ in [BetterCopy](https://github.com/articulite/BetterCopy), reviewed at commit
 `a3e239bb6bbe60b79df93e6e04ad5e113c40934c`.
 
 The application keeps its existing copy mechanism as the default. Enable the
-optional MTT engine in **Settings > General > Copy, move and deletion engine**.
+optional **MTT file operation engine** in **Settings > File operations**.
 The same persisted option enables the application's deletion backend (outside
 this crate). Manual filesystem moves (drag/drop and cut/paste) use the same
 option. Organizer jobs, archive extraction and virtual Shell items are not redirected.
@@ -68,9 +68,25 @@ active, closing dismisses the retained results.
   `PreDeleteItem` guard. An item without `TSF_DELETE_RECYCLE_IF_POSSIBLE` is
   refused before deletion. Shell confirmation/error dialogs are suppressed;
   errors stop the operation, while system UAC prompts remain permitted.
-  All items are submitted to Shell; there is no direct same-volume recycling
-  path, manual Recycle Bin metadata creation, or move into its storage.
-  MTT's themed confirmation, progress, cancellation and results remain available.
+  By default all items are submitted to Shell. MTT's themed confirmation,
+  progress, cancellation and results remain available.
+- Optional direct recycling (off by default, MTT engine only): after MTT's
+  confirmation, an item on a fixed NTFS drive-letter volume is recycled by
+  writing a version 2 `$I` index record into the user's existing
+  `$Recycle.Bin\<SID>` directory and renaming the item to its `$R` entry
+  (no replace, no cross-volume copy). The record is written before the
+  rename, so a failure or a stopped process can leave an orphan record but
+  never data without one. The record is not flushed to disk first: after a
+  power loss the rename may persist without it, leaving data the Recycle Bin
+  does not list. Shell handles the item instead when the volume is not a fixed NTFS
+  drive root, recycling is disabled or governed by policy, the per-volume
+  settings are missing, existing records use another version, the item would
+  exceed the configured capacity (Shell may purge older items; this path never
+  does), the path is longer than `MAX_PATH`, a folder hosts a mounted volume,
+  a folder cannot be measured, or any step fails. After an indexed size lookup
+  fails, MTT measures that folder and subsequent folders in the operation by
+  walking their contents.
+  No Explorer undo record is written.
 - If recycling is unavailable, Shell is stopped before MTT asks separately
   whether to permanently delete the remaining contents of that selected root.
   Consent to recycle never authorizes this fallback. The fallback warning offers
@@ -95,6 +111,9 @@ active, closing dismisses the retained results.
   Completed nonzero success results are accepted as well as `S_OK`; skipped,
   pending and failed results are not counted as completed. Original paths are
   captured before deletion and confirmed absent before counters/refreshes advance.
+  Errors are counted per selected root left unconfirmed: an access denial that
+  Shell reports before its elevation prompt is not an error once the same item
+  is recycled elevated.
   Recycled and permanently deleted items have separate card/title counters,
   including mixed operations; duplicate callbacks cannot count an item twice.
   Cancellation is cooperative: pending filesystem calls or system UAC dialogs must
@@ -107,11 +126,30 @@ active, closing dismisses the retained results.
   Progress remains indeterminate while running: neither traversal discoveries
   nor Shell work units are advertised as a stable item total or byte throughput.
   Pause is not offered for deletion. Elapsed time freezes on completion.
-- Deleting existing Recycle Bin entries uses the existing Shell mechanism.
-  Emptying the bin also uses Shell APIs, with themed confirmation, progress,
-  cancellation and results when the MTT engine is enabled, or native Windows
-  confirmation and progress otherwise. The themed operation permanently removes
-  the items captured for confirmation; cancellation does not restore removed items.
+- Deleting existing Recycle Bin entries (selected items, or emptying the bin with
+  the MTT engine) removes the current account's entries directly, four at a
+  time: the `$R` data entry first (links removed as links, never followed),
+  then its `$I` index record. Shell spends milliseconds per entry on its own
+  bookkeeping; measured, 1,000 small entries took 7.4 s through Shell and
+  1.2 s this way. Entries of other accounts or not addressed by a data entry,
+  and every entry a direct removal could not finish, go through Shell
+  (`IFileOperation`) with the system elevation prompt for entries only an
+  administrator may delete. A folder's files are removed four at a time too
+  (measured, 5,000 files of one folder: 4.75 s one by one, 1.3 s this way),
+  links inside it removed as links, its folders last, deepest first; a
+  cancellation stops it between files.
+  Selected entries of the current account are bound through their own `$R`
+  data entries (one bin directory bound once, entries parsed by name) instead
+  of an enumeration of the whole bin; any other selection is matched against an
+  enumeration. Removal is verified by the absence of each entry's `$R` data
+  entry; an error Shell reported before its elevation prompt does not stand
+  once the data entry is gone. Shell leaves the `$I` index record behind, so it
+  is removed once the data entry is confirmed gone.
+  Emptying the bin lists its entries through Shell, with themed confirmation,
+  progress, cancellation and results when the MTT engine is enabled, or native
+  Windows confirmation and progress otherwise. The themed operation permanently
+  removes the items captured for confirmation; cancellation does not restore
+  removed items.
 - Active filenames are sampled only for display, at most every 300 ms, for both
   copies and deletions. Counters and operations are not throttled.
 - Automated deletion tests use owned synthetic temporary trees, simulated Shell

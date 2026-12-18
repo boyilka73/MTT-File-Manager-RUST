@@ -146,6 +146,8 @@ impl ImageViewerApp {
         // Keyboard navigation (ONLY when not renaming and media is NOT focused)
         if !self.suppress_file_panel_keyboard
             && !self.global_search.active
+            && self.folder_export.is_none()
+            && self.batch_rename_state.is_none()
             && !self.navigation_state.show_settings_window
             && self.rectangle_selection_state.is_none()
             && ui.input(|input| {
@@ -349,7 +351,8 @@ impl ImageViewerApp {
         let renaming_state = self.renaming_state.clone();
         let focus_rename = self.focus_rename;
         let folder_icon_texture = self.cache_manager.folder_icon_texture.clone();
-        let computer_icon = self.cache_manager.computer_icon.clone();
+        let computer_icon =
+            self.computer_icon_in(ui.ctx(), crate::domain::icon_area::IconArea::ListPlaces);
 
         // Check if current path is in a Cloud Files sync root.
         // PERFORMANCE: Only use is_cloud_sync_path() which is string-based (no I/O)
@@ -526,7 +529,7 @@ impl ImageViewerApp {
             folder_size_cache: &self.folder_size_state.batch_cache,
             folder_size_display_cache: &self.folder_size_state.display_size_cache,
             folder_size_progress: &self.folder_size_state.batch_progress,
-            folder_sort_sizes: &self.folder_size_state.size_sorting.sizes,
+            folder_sort_sizes: &self.folder_size_state.size_sorting,
             folder_size_batch_loading: &self.folder_size_state.batch_loading,
             folder_size_requests: &mut folder_size_requests,
             col_name_width,

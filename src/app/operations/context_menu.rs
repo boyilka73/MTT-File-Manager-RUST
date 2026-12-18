@@ -504,6 +504,12 @@ impl ImageViewerApp {
                     .with_svg_icon("broom")
                     .enabled(self.can_empty_recycle_bin()),
             );
+            items.push(
+                ContextMenuItem::new(-55, t!("context_menu.repair_recycle_bin"))
+                    .with_command("repair_recycle_bin")
+                    .with_svg_icon("search")
+                    .enabled(self.can_repair_recycle_bin()),
+            );
             items.push(ContextMenuItem::separator());
             items.extend(background::view_items(self));
             items.push(grouping_menu_item(self));
@@ -572,7 +578,7 @@ impl ImageViewerApp {
                 );
             } else {
                 items.push(
-                    ContextMenuItem::primary(-4, t!("context_menu.paste"))
+                    ContextMenuItem::primary(-4, self.paste_label())
                         .with_command("paste")
                         .with_shortcut(
                             self.shortcuts
@@ -742,7 +748,7 @@ impl ImageViewerApp {
                 .unwrap_or_else(|| self.can_paste_into_current_location())
                 && !paste_destination_is_archive;
             items.push(
-                ContextMenuItem::primary(-4, t!("context_menu.paste"))
+                ContextMenuItem::primary(-4, self.paste_label())
                     .with_command("paste")
                     .with_shortcut(
                         self.shortcuts

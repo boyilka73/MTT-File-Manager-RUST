@@ -17,6 +17,9 @@ impl ImageViewerApp {
     }
 
     pub(crate) fn warm_detail_panel_folder_preview(&mut self) {
+        if !self.show_folder_previews {
+            return;
+        }
         let Some(path) = self.detail_panel_folder_preview_path() else {
             return;
         };
@@ -35,7 +38,7 @@ impl ImageViewerApp {
     }
 
     pub(crate) fn detail_panel_folder_preview_path(&self) -> Option<PathBuf> {
-        if !self.show_preview_panel
+        if !self.preview_panel_visible()
             || self.multi_selection.len() > 1
             || self.navigation_state.is_computer_view
             || self.navigation_state.is_recycle_bin_view

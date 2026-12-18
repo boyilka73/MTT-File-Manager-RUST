@@ -7,13 +7,16 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::Instant;
 
+pub(crate) mod tooltip_metadata;
+use tooltip_metadata::TooltipTimestamps;
+
 const MAX_SORT_METADATA_IN_FLIGHT: usize = 32;
 
 // --- Tooltip background worker types ---
 
 /// Request sent to the tooltip background worker.
 pub enum TooltipRequest {
-    /// Read fs::metadata for size + modified timestamp.
+    /// Read fs::metadata for size and timestamps.
     Metadata(String),
     /// Read disk cache and decode WebP to RGBA.
     Thumbnail(String),
@@ -132,8 +135,8 @@ pub struct GlobalSearchState {
     pub size_cache: LruCache<String, Option<u64>>,
     /// Bounded cache for tooltip thumbnail textures (prevents VRAM leak).
     pub tooltip_texture_cache: LruCache<String, egui::TextureHandle>,
-    /// Bounded cache for tooltip modified-date timestamps (avoids per-frame fs::metadata).
-    pub metadata_cache: LruCache<String, u64>,
+    /// Bounded cache for tooltip timestamps, keyed by path.
+    metadata_cache: LruCache<String, TooltipTimestamps>,
     pub category: GlobalSearchCategory,
     pub drive_filter: Option<char>,
     pub sort_mode: GlobalSearchSortMode,
@@ -170,7 +173,10 @@ pub struct GlobalSearchState {
     pub requested_limit: u32,
     /// Where the next page starts; `None` once every result is loaded.
     pub(crate) next_page: Option<crate::workers::global_search_worker::PageCursor>,
+    /// The service answers, or this app's own index has items.
     pub available: bool,
+    /// The search service itself answers.
+    pub(crate) service_available: bool,
     pub last_check: Instant,
     pub last_status_received_at: Instant,
     pub last_progress_advance_at: Instant,
@@ -178,7 +184,13 @@ pub struct GlobalSearchState {
     pub session_total_indexed: u64,
     pub total_matches: Option<u64>,
     pub status_volumes: Vec<mtt_search_protocol::VolumeStatus>,
+    /// Drives indexed by this app because the service cannot see them.
+    pub(crate) session_status_volumes:
+        Vec<crate::infrastructure::user_session_search::SessionVolumeStatus>,
     pub indexing_in_progress: bool,
+    /// The Indexing settings page is open and needs live status.
+    pub(crate) indexing_settings_open: bool,
+    pub(crate) indexing_save: crate::app::indexing_settings_state::SharedIndexingSaveState,
     /// Manual scroll offset for virtualized results list.
     pub scroll_offset_y: f32,
     /// Previous target scroll offset used to detect active scroll updates.
@@ -246,12 +258,24 @@ pub struct GlobalSearchState {
     pub tooltip_receiver: Receiver<TooltipResponse>,
     pub tooltip_metadata_inflight: HashSet<String>,
     pub tooltip_thumbnail_inflight: HashSet<String>,
+
+    /// Saved layout choices; changing them never runs a search.
+    pub(crate) view: view_preferences::ViewPreferences,
+    pub(crate) highlighter: match_highlight::MatchHighlighter,
+    /// The Everything engine's virtual result list, when it serves the search.
+    pub(crate) everything_view: everything_view::EverythingView,
 }
 
+pub(crate) mod advanced_filters;
+pub(crate) mod everything_view;
+pub(crate) mod row_order;
+pub(crate) use row_order::RowOrder;
+pub(crate) mod match_highlight;
 mod result_refinement;
 pub(crate) mod service_filter;
 #[cfg(test)]
 mod tag_cache_tests;
+pub(crate) mod view_preferences;
 
 impl GlobalSearchState {
     pub(crate) fn invalidate_search(&mut self) {
@@ -337,6 +361,7 @@ impl GlobalSearchState {
             requested_limit: 500,
             next_page: None,
             available: false,
+            service_available: false,
             last_check: Instant::now(),
             last_status_received_at: Instant::now(),
             last_progress_advance_at: Instant::now(),
@@ -344,7 +369,10 @@ impl GlobalSearchState {
             session_total_indexed: 0,
             total_matches: None,
             status_volumes: Vec::new(),
+            session_status_volumes: Vec::new(),
             indexing_in_progress: false,
+            indexing_settings_open: false,
+            indexing_save: Default::default(),
             scroll_offset_y: 0.0,
             last_scroll_offset_y: 0.0,
             last_scroll_time: Instant::now(),
@@ -401,6 +429,9 @@ impl GlobalSearchState {
             tooltip_receiver,
             tooltip_metadata_inflight: HashSet::new(),
             tooltip_thumbnail_inflight: HashSet::new(),
+            view: Default::default(),
+            highlighter: Default::default(),
+            everything_view: Default::default(),
         }
     }
 
@@ -610,19 +641,14 @@ impl GlobalSearchState {
         self.interaction_target = GlobalSearchInteractionTarget::Results;
     }
 
-    pub fn select_result_range(&mut self, ordered_indices: &[usize], source_index: usize) {
+    pub(crate) fn select_result_range(&mut self, order: &RowOrder, source_index: usize) {
         self.rename_state = None;
         let anchor = self.selection_anchor.or(self.selected_index);
-        let Some(target_position) = ordered_indices.iter().position(|&idx| idx == source_index)
-        else {
+        let Some(target_position) = order.position(source_index) else {
             self.select_single_result(source_index);
             return;
         };
-        let Some(anchor_position) = anchor.and_then(|idx| {
-            ordered_indices
-                .iter()
-                .position(|&candidate| candidate == idx)
-        }) else {
+        let Some(anchor_position) = anchor.and_then(|idx| order.position(idx)) else {
             self.select_single_result(source_index);
             return;
         };
@@ -630,14 +656,54 @@ impl GlobalSearchState {
         let start = anchor_position.min(target_position);
         let end = anchor_position.max(target_position);
         self.selected_indices.clear();
-        self.selected_indices
-            .extend(ordered_indices[start..=end].iter().copied());
+        self.selected_indices.extend(order.range(start..end + 1));
         self.selected_index = Some(source_index);
         self.interaction_target = GlobalSearchInteractionTarget::Results;
     }
 
+    /// The result at `index`: a loaded row of the virtual Everything list, or
+    /// an entry of the local results.
+    pub(crate) fn result(&self, index: usize) -> Option<&mtt_search_protocol::SearchResultItem> {
+        if self.everything_view.is_active() {
+            self.everything_view.row(index).map(|row| &row.item)
+        } else {
+            self.results.get(index)
+        }
+    }
+
+    /// The result showing `path`.
+    pub(crate) fn index_of_path(&self, path: &std::path::Path) -> Option<usize> {
+        if self.everything_view.is_active() {
+            self.everything_view.position_of(path)
+        } else {
+            self.results
+                .iter()
+                .position(|result| std::path::Path::new(&result.full_path) == path)
+        }
+    }
+
+    /// Whether every selected result has its data at hand. A virtual list
+    /// may still be reading some; acting on part of a selection would be
+    /// wrong, so selection actions wait for this.
+    pub(crate) fn selection_loaded(&self) -> bool {
+        !self.everything_view.is_active()
+            || self
+                .selected_indices
+                .iter()
+                .all(|&index| self.everything_view.row(index).is_some())
+    }
+
+    /// How many results the current search has on screen.
+    pub(crate) fn result_count(&self) -> usize {
+        if self.everything_view.is_active() {
+            self.everything_view.total().unwrap_or(0) as usize
+        } else {
+            self.results.len()
+        }
+    }
+
     pub fn retain_valid_result_selection(&mut self) {
-        let result_count = self.results.len();
+        let result_count = self.result_count();
         self.selected_indices.retain(|idx| *idx < result_count);
         if self.selected_index.is_some_and(|idx| idx >= result_count) {
             self.selected_index = self.selected_indices.iter().copied().next();
@@ -711,15 +777,6 @@ impl GlobalSearchState {
             Some(CreatedMetadataState::Available(ts)) => Some(ts),
             _ => None,
         }
-    }
-
-    pub fn attach_tooltip_to_sort_metadata_request(&mut self, path: &str) -> bool {
-        if !self.sort_metadata_inflight.contains(path) {
-            return false;
-        }
-
-        self.tooltip_metadata_inflight.insert(path.to_string());
-        true
     }
 
     pub fn apply_sort_metadata(&mut self, path: &str, modified_ts: u64) -> bool {
@@ -1039,7 +1096,7 @@ mod tests {
         );
 
         state.selection_anchor = Some(4);
-        state.select_result_range(&[2, 4, 6, 8, 10], 8);
+        state.select_result_range(&super::RowOrder::from(vec![2, 4, 6, 8, 10]), 8);
         assert_eq!(state.selected_indices, [4, 6, 8].into_iter().collect());
         assert_eq!(state.selected_index, Some(8));
     }

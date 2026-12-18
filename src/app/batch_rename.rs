@@ -1,9 +1,19 @@
 //! Batch rename state and name-generation logic.
 
+mod destination_checks;
+mod plan;
+mod preview;
+use destination_checks::DestinationChecks;
+pub(crate) use destination_checks::{check_before_rename, CheckStatus};
+pub(crate) use plan::{order_batch_renames, temporary_name, PlannedRename};
+pub(crate) use preview::PreviewStatus;
+
 use rust_i18n::t;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
 };
 
 // ── Enums ────────────────────────────────────────────────────────────────────
@@ -44,41 +54,30 @@ impl NumberSeparator {
     }
 }
 
-// ── DragState ────────────────────────────────────────────────────────────────
-
-/// Tracks an in-progress drag-to-reorder operation in the modal list.
-#[derive(Debug, Clone)]
-pub struct DragState {
-    pub dragging_idx: usize,
-    pub hover_idx: usize,
-}
-
 // ── PreviewRow ───────────────────────────────────────────────────────────────
 
 /// One row in the live preview table.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewRow {
     pub source: PathBuf,
     pub old_name: String,
     pub new_name: String,
-    /// true if the generated destination already exists on disk or another row
-    /// in this batch generates the same destination path.
-    pub conflict: bool,
+    pub(crate) status: PreviewStatus,
 }
 
 // ── BatchRenameState ─────────────────────────────────────────────────────────
 
-/// How the new names are produced.
+/// Which naming engine the dialog shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenameMode {
-    /// Template plus a counter (the upstream modal).
+    /// Template plus a counter (the upstream flow).
     Template,
-    /// Build the file with an external editor (`Vim / text buffer`).
+    /// Build the names in an external editor (`Vim / text buffer`).
     Buffer,
 }
 
 impl RenameMode {
-    pub fn display_name(&self) -> String {
+    pub fn display_name(self) -> String {
         match self {
             RenameMode::Template => t!("batch_rename.mode_template").to_string(),
             RenameMode::Buffer => t!("batch_rename.mode_buffer").to_string(),
@@ -89,15 +88,15 @@ impl RenameMode {
 /// State of the external text-buffer workflow.
 #[derive(Debug, Clone, Default)]
 pub struct BufferState {
-    /// Path of `%TEMP%\mtt_rename_<uuid>.txt` while the editor owns it.
+    /// Path of the temporary file while the editor owns it.
     pub path: Option<PathBuf>,
     /// Per-row validation errors from the last read-back.
     pub errors: Vec<String>,
-    /// `true` while the editor process is running in the background.
+    /// `true` while the editor process runs in the background.
     pub running: bool,
     /// Names read back from the buffer, aligned with `sources`.
     pub names: Vec<String>,
-    /// Set by the modal when the user asks for the editor; the UI drains it.
+    /// Set by the dialog when the user asks for the editor; the UI drains it.
     pub request_open: bool,
 }
 
@@ -108,21 +107,30 @@ impl BufferState {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct BatchRenameState {
     /// Ordered list of files to rename (user may reorder via drag).
     pub sources: Vec<PathBuf>,
     /// Base name template (no extension).
     pub name_template: String,
+    pub edit_individually: bool,
+    pub individual_names: HashMap<PathBuf, String>,
+    destination_checks: DestinationChecks,
+    cached_preview: Option<(Arc<Vec<PreviewRow>>, CheckStatus, usize)>,
+    pub(crate) confirming_preview: Option<Arc<Vec<PreviewRow>>>,
+    pub(crate) window_size_initialized: bool,
+    pub(crate) scroll_to_row: Option<usize>,
+    /// A text field had keyboard focus at the end of the previous frame.
+    pub(crate) editing_text: bool,
     pub position: NumberPosition,
     pub separator: NumberSeparator,
     pub start: u32,
     pub step: u32,
     /// Zero-padding width (0 = no padding).
     pub padding: usize,
-    /// Active drag-to-reorder state, `None` when idle.
-    pub drag_state: Option<DragState>,
-    /// Which naming engine the modal shows.
+    /// Source row for the active drag, `None` when idle.
+    pub dragging_idx: Option<usize>,
+    /// Which naming engine the dialog shows.
     pub mode: RenameMode,
     /// External editor bookkeeping.
     pub buffer: BufferState,
@@ -142,149 +150,92 @@ impl BatchRenameState {
         Self {
             sources,
             name_template,
+            edit_individually: false,
+            individual_names: HashMap::new(),
+            destination_checks: DestinationChecks::default(),
+            cached_preview: None,
+            confirming_preview: None,
+            window_size_initialized: false,
+            scroll_to_row: None,
+            editing_text: false,
             position: NumberPosition::Suffix,
             separator: NumberSeparator::Parentheses,
             start: 1,
             step: 1,
             padding: 0,
-            drag_state: None,
+            dragging_idx: None,
             mode: RenameMode::Template,
             buffer: BufferState::default(),
         }
     }
 
-    /// True when the modal must read names from the edited buffer instead of
+    /// True when the dialog must read names from the edited buffer instead of
     /// generating them from the template.
     pub fn uses_buffer(&self) -> bool {
         self.mode == RenameMode::Buffer
     }
 
-    /// Returns `true` if any row in `preview` has a naming conflict.
-    pub fn has_conflicts(preview: &[PreviewRow]) -> bool {
-        preview.iter().any(|r| r.conflict)
+    #[cfg(test)]
+    pub fn compute_preview(&self) -> Vec<PreviewRow> {
+        self.build_preview(|_, name| name, |probe| probe.run())
     }
 
-    /// Generates the ordered list of (old_name, new_name, conflict) triples.
-    ///
-    /// Conflict detection:
-    /// - The generated destination path exists on disk, OR
-    /// - another row in this same batch generates the same destination path.
-    pub fn compute_preview(&self) -> Vec<PreviewRow> {
-        if self.uses_buffer() {
-            return self.compute_buffer_preview();
-        }
-        struct PendingRow {
-            source: PathBuf,
-            old_name: String,
-            new_name: String,
-            dest: Option<PathBuf>,
-        }
+    pub(crate) fn invalidate_preview(&mut self) {
+        self.cached_preview = None;
+    }
 
-        let mut pending = Vec::with_capacity(self.sources.len());
-        let mut dest_counts: HashMap<String, usize> = HashMap::new();
-        let mut n = self.start as u64;
-
-        for source in &self.sources {
-            let old_name = source
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_string();
-
-            let ext = source.extension().and_then(|s| s.to_str()).unwrap_or("");
-
-            let num_str = if self.padding > 0 {
-                format!("{:0>width$}", n, width = self.padding)
-            } else {
-                n.to_string()
-            };
-
-            let new_name = self.build_new_name(&self.name_template, &num_str, ext);
-
-            let dest = source.parent().map(|p| p.join(&new_name));
-            if let Some(dest) = &dest {
-                *dest_counts.entry(destination_key(dest)).or_insert(0) += 1;
+    pub(crate) fn live_preview(
+        &mut self,
+        normalize: impl FnMut(&Path, String) -> String,
+    ) -> (Arc<Vec<PreviewRow>>, CheckStatus) {
+        // Snapshot before rebuilding so worker progress during this pass
+        // invalidates the cache on the next frame.
+        let revision = self.destination_checks.revision();
+        if let Some((rows, status, cached_revision)) = &self.cached_preview {
+            if revision == *cached_revision
+                && status.recheck_at.is_none_or(|at| Instant::now() < at)
+            {
+                return (Arc::clone(rows), *status);
             }
-
-            pending.push(PendingRow {
-                source: source.clone(),
-                old_name,
-                new_name,
-                dest,
-            });
-
-            n = n.saturating_add(self.step as u64);
         }
+        let mut checks = std::mem::take(&mut self.destination_checks);
+        // A confirmation uses one fresh round. Refreshing a completed check
+        // while still collecting other results would make that round unstable.
+        let refresh_existing = self.confirming_preview.is_none();
+        let preview =
+            Arc::new(self.build_preview(normalize, |probe| checks.lookup(probe, refresh_existing)));
+        let status = checks.finish_frame();
+        self.destination_checks = checks;
+        self.cached_preview = Some((Arc::clone(&preview), status, revision));
+        (preview, status)
+    }
 
-        pending
-            .into_iter()
-            .map(|row| {
-                let conflict = row.dest.as_ref().is_some_and(|dest| {
-                    dest.exists()
-                        || dest_counts
-                            .get(&destination_key(dest))
-                            .is_some_and(|count| *count > 1)
-                });
+    pub(crate) fn request_apply(&mut self, preview: &Arc<Vec<PreviewRow>>) {
+        self.destination_checks.restart();
+        self.confirming_preview = Some(Arc::clone(preview));
+        self.invalidate_preview();
+    }
 
-                PreviewRow {
-                    source: row.source,
-                    old_name: row.old_name,
-                    new_name: row.new_name,
-                    conflict,
-                }
-            })
-            .collect()
+    pub(crate) fn confirm_apply(&mut self, preview: &[PreviewRow]) -> bool {
+        let confirmed = self
+            .confirming_preview
+            .take()
+            .is_some_and(|submitted| submitted.as_slice() == preview);
+        if !confirmed {
+            self.invalidate_preview();
+        }
+        confirmed
+    }
+
+    pub(crate) fn generated_name(&self, source: &Path, index: usize) -> String {
+        let number = u64::from(self.start)
+            .saturating_add((index as u64).saturating_mul(u64::from(self.step)));
+        let number = format!("{number:0>width$}", width = self.padding);
+        let ext = source.extension().and_then(|s| s.to_str()).unwrap_or("");
+        self.build_new_name(&self.name_template, &number, ext)
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
-
-    /// Preview built from the names read back out of the editor buffer.
-    fn compute_buffer_preview(&self) -> Vec<PreviewRow> {
-        let mut rows: Vec<PreviewRow> = self
-            .sources
-            .iter()
-            .enumerate()
-            .map(|(index, source)| PreviewRow {
-                source: source.clone(),
-                old_name: source
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or_default()
-                    .to_owned(),
-                new_name: self
-                    .buffer
-                    .names
-                    .get(index)
-                    .cloned()
-                    .unwrap_or_default(),
-                conflict: self.buffer.names.get(index).is_none_or(String::is_empty),
-            })
-            .collect();
-
-        if self.buffer.names.len() != self.sources.len() {
-            // The buffer was not read back yet, or a row was deleted.
-            for row in &mut rows {
-                row.conflict = true;
-            }
-            return rows;
-        }
-
-        let plan = mtt_config_vim::bulk_rename::plan(&self.sources, &self.buffer.names);
-        for error in &plan.errors {
-            if let Some(row) = rows
-                .iter_mut()
-                .find(|row| error.starts_with(&format!("{}:", row.new_name)))
-            {
-                row.conflict = true;
-            } else {
-                // Structural error (count mismatch, reserved name): flag all.
-                for row in &mut rows {
-                    row.conflict = true;
-                }
-            }
-        }
-        rows
-    }
 
     fn build_new_name(&self, base: &str, num_str: &str, ext: &str) -> String {
         let ext_suffix = if ext.is_empty() {
@@ -328,67 +279,18 @@ impl BatchRenameState {
     }
 }
 
-fn destination_key(path: &Path) -> String {
-    path.to_string_lossy().to_lowercase()
+impl CheckStatus {
+    pub(crate) fn poll_interval(self) -> Duration {
+        if self.refreshing {
+            Duration::from_millis(50)
+        } else {
+            self.recheck_at.map_or(Duration::from_secs(5), |at| {
+                at.saturating_duration_since(Instant::now())
+                    .max(Duration::from_millis(1))
+            })
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs::File;
-
-    #[test]
-    fn selected_source_destination_is_conflict() {
-        let dir = tempfile::tempdir().unwrap();
-        let source_one = dir.path().join("Photo1.txt");
-        let source_two = dir.path().join("Photo2.txt");
-        File::create(&source_one).unwrap();
-        File::create(&source_two).unwrap();
-
-        let mut state = BatchRenameState::new(vec![source_one, source_two]);
-        state.name_template = "Photo".to_string();
-        state.separator = NumberSeparator::None;
-        state.start = 2;
-        state.step = 1;
-
-        let preview = state.compute_preview();
-
-        assert!(preview[0].conflict);
-        assert!(!preview[1].conflict);
-    }
-
-    #[test]
-    fn no_op_rename_is_conflict() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("Photo1.txt");
-        File::create(&source).unwrap();
-
-        let mut state = BatchRenameState::new(vec![source]);
-        state.name_template = "Photo".to_string();
-        state.separator = NumberSeparator::None;
-        state.start = 1;
-
-        let preview = state.compute_preview();
-
-        assert!(preview[0].conflict);
-    }
-
-    #[test]
-    fn duplicate_destinations_in_same_batch_are_conflicts() {
-        let dir = tempfile::tempdir().unwrap();
-        let source_one = dir.path().join("A.txt");
-        let source_two = dir.path().join("B.txt");
-        File::create(&source_one).unwrap();
-        File::create(&source_two).unwrap();
-
-        let mut state = BatchRenameState::new(vec![source_one, source_two]);
-        state.name_template = "Photo".to_string();
-        state.separator = NumberSeparator::None;
-        state.start = 1;
-        state.step = 0;
-
-        let preview = state.compute_preview();
-
-        assert!(preview.iter().all(|row| row.conflict));
-    }
-}
+mod tests;

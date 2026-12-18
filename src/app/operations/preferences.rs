@@ -88,6 +88,11 @@ impl ImageViewerApp {
         self.enqueue_preferences();
     }
 
+    pub(crate) fn save_folder_size_policy_preference(&mut self) {
+        self.folder_size_policy_dirty = true;
+        self.save_preferences_async();
+    }
+
     pub(crate) fn save_global_search_engine_preference(&mut self) {
         self.global_search_engine_dirty = true;
         self.save_preferences_async();
@@ -119,9 +124,17 @@ impl ImageViewerApp {
                 self.global_search.engine.preference_value().to_owned(),
             ));
         }
+        // Same rule: only a change made in this window writes the key.
+        if self.folder_size_policy_dirty {
+            snapshot.push((
+                crate::infrastructure::folder_size_policy::PREFERENCE_KEY,
+                crate::infrastructure::folder_size_policy::current().to_preference(),
+            ));
+        }
         let id = self.preference_writer.as_mut()?.submit(snapshot)?;
         self.preferences_dirty = false;
         self.global_search_engine_dirty = false;
+        self.folder_size_policy_dirty = false;
         Some(id)
     }
 
@@ -132,6 +145,7 @@ impl ImageViewerApp {
             self.startup_location.preference_value().to_owned(),
         ));
         prefs.push(("startup_custom_path", self.startup_custom_path.clone()));
+        self.global_search.view.append_preferences(&mut prefs);
         prefs.push((
             "new_tab_location",
             self.tab_preferences.location.preference_value().to_owned(),
@@ -275,6 +289,12 @@ impl ImageViewerApp {
             self.layout
                 .settings_window_geometry
                 .and_then(|geometry| geometry.preference()),
+        );
+        prefs.extend(
+            self.layout
+                .properties_window_size
+                .and_then(|size| serde_json::to_string(&size).ok())
+                .map(|value| (crate::app::properties::SIZE_PREFERENCE_KEY, value)),
         );
         prefs.push((
             "window_is_maximized",
@@ -437,7 +457,23 @@ impl ImageViewerApp {
         ));
         prefs.push((
             crate::ui::date_age_colors::PREFERENCE_KEY,
-            self.date_age_colors_enabled.to_string(),
+            self.date_age_colors.enabled.to_string(),
+        ));
+        prefs.push((
+            crate::ui::date_age_colors::COLORS_PREFERENCE_KEY,
+            self.date_age_colors.serialize_colors(),
+        ));
+        prefs.push((
+            crate::ui::drive_usage_colors::PREFERENCE_KEY,
+            self.drive_usage_colors.serialize(),
+        ));
+        prefs.push((
+            crate::ui::file_type_colors::PREFERENCE_KEY,
+            self.file_type_colors.enabled.to_string(),
+        ));
+        prefs.push((
+            crate::ui::file_type_colors::COLORS_PREFERENCE_KEY,
+            self.file_type_colors.serialize_colors(),
         ));
         prefs.push((
             crate::ui::row_color::PREFERENCE_KEY,
@@ -462,6 +498,26 @@ impl ImageViewerApp {
         prefs.push((
             crate::domain::folder_appearance::FolderAppearance::PREFERENCE_KEY,
             self.folder_appearance.preference().to_string(),
+        ));
+        prefs.push((
+            crate::domain::icon_pack::IconPack::PREFERENCE_KEY,
+            self.icon_pack.preference().to_string(),
+        ));
+        prefs.push((
+            crate::domain::icon_pack::IconWeight::PREFERENCE_KEY,
+            self.icon_weight.preference().to_string(),
+        ));
+        prefs.push((
+            crate::domain::icon_area::IconAreas::PREFERENCE_KEY,
+            self.icon_areas.preference(),
+        ));
+        prefs.push((
+            crate::ui::media_previews::THUMBNAILS_KEY,
+            self.show_thumbnails.to_string(),
+        ));
+        prefs.push((
+            crate::ui::media_previews::FOLDER_PREVIEWS_KEY,
+            self.show_folder_previews.to_string(),
         ));
         prefs.push((
             crate::ui::interface_scale::PREFERENCE_KEY,

@@ -5,6 +5,10 @@ use std::sync::atomic::Ordering;
 
 pub(super) const MAX_REQUESTS_PER_UPDATE: usize = 30;
 pub(super) const MAX_IN_FLIGHT_REQUESTS: usize = 120;
+/// Longer than a full batch queue takes under a busy service (120 requests,
+/// each retrying for up to 2 s), yet half the probe window, so a result never
+/// comes back already too old to verify. Only an older leftover is dropped.
+const MAX_REQUEST_AGE: std::time::Duration = std::time::Duration::from_secs(300);
 
 impl FolderSizeState {
     /// Completed values only: display caches can also contain in-flight totals.
@@ -24,8 +28,7 @@ impl FolderSizeState {
             .collect();
         let mut sizes: std::collections::HashMap<_, _> = self
             .size_sorting
-            .sizes
-            .iter()
+            .current_sizes()
             .map(|(path, size)| (normalize_tag_path_key(path), *size))
             .collect();
         for (path, size) in self.batch_cache.iter() {
@@ -43,6 +46,14 @@ impl FolderSizeState {
         for path in self.pending_revalidation.keys() {
             sizes.remove(&normalize_tag_path_key(path));
         }
+        // Sizes cached before a drive lost folder sizes must not be exported.
+        if crate::infrastructure::folder_size_policy::unavailable_mask() != 0 {
+            sizes.retain(|key, _| {
+                crate::infrastructure::folder_size_policy::sizes_available(std::path::Path::new(
+                    key,
+                ))
+            });
+        }
         sizes
     }
 
@@ -57,11 +68,25 @@ impl FolderSizeState {
     }
 
     pub fn cache_completed_folder_size(&mut self, path: PathBuf, size: u64) {
+        let now = std::time::Instant::now();
+        // A change between the request and this result may be missing from
+        // it: probes must still look for changes since the request. A start
+        // older than any live request is a leftover and is not trusted.
+        let requested = self
+            .size_request_started
+            .remove(&path)
+            .filter(|started| now.saturating_duration_since(*started) <= MAX_REQUEST_AGE)
+            .unwrap_or(now);
+        let background_refreshed_at = self
+            .display_size_cache
+            .peek(&path)
+            .and_then(|value| value.background_refreshed_at);
         self.display_size_cache.put(
             path.clone(),
             super::DisplayFolderSize {
                 size,
-                checked_at: std::time::Instant::now(),
+                checked_at: requested,
+                background_refreshed_at,
             },
         );
         self.batch_progress.remove(&path);
@@ -84,7 +109,8 @@ impl FolderSizeState {
     ) -> Result<bool, std::sync::mpsc::SendError<BatchSizeRequest>> {
         // All producers share the same bound. Deferred revalidation keeps its
         // first deadline, so continuous notifications cannot postpone retries.
-        if self.delete_activity.affects(&path)
+        if !crate::infrastructure::folder_size_policy::sizes_available(&path)
+            || self.delete_activity.affects(&path)
             || self.batch_loading.contains(&path)
             || self.loading.contains(&path)
             || self.pending_revalidation.contains_key(&path)
@@ -100,6 +126,8 @@ impl FolderSizeState {
             .unwrap_or(0);
         self.batch_req_sender
             .send((path.clone(), generation, epoch))?;
+        self.size_request_started
+            .insert(path.clone(), std::time::Instant::now());
         self.batch_loading.insert(path.clone());
         self.batch_request_epochs.insert(path, epoch);
         Ok(true)

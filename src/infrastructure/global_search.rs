@@ -18,8 +18,11 @@ const CONTROL_PIPE_IO_TIMEOUT_MS: u64 = 5_000;
 const DRIVE_HEALTH_PIPE_IO_TIMEOUT_MS: u64 = 22_000;
 const PIPE_POLL_INTERVAL_MS: u64 = 15;
 
+mod indexing_drives;
+mod overlapped_pipe;
 mod search_queries;
 mod server_verification;
+pub use indexing_drives::{get_indexing_drives, set_indexing_drives};
 pub use search_queries::{count_matches, search, subtree_search, SearchPage};
 
 /// Ask the service to warm its in-memory index, bringing paged-out memory back to RAM.
@@ -170,33 +173,34 @@ pub fn check_paths_modified(paths: &[String], threshold_secs: u32) -> Result<Vec
 
 /// Request the total size of a folder from the search service's in-memory
 /// MFT-based index. Only works for NTFS volumes with sizes loaded.
-/// Returns `(total_size, file_count, folder_count)` on success.
-pub fn folder_size(path: &std::path::Path) -> Result<(u64, u64, u64), String> {
+/// Returns `(total_size, file_count, folder_count)` on success, or the error
+/// `"cancelled"` as soon as `is_cancelled` returns true while waiting.
+pub fn folder_size(
+    path: &std::path::Path,
+    is_cancelled: impl Fn() -> bool,
+) -> Result<(u64, u64, u64), String> {
     let path_str = path.to_string_lossy().to_string();
-    let pipe = open_pipe()?;
+    let timeout = std::time::Duration::from_millis(FOLDER_SIZE_TIMEOUT_MS);
+    // Folder sizes are asked for one after another: a response is read as
+    // soon as it arrives, not at the next poll tick.
+    let pipe = overlapped_pipe::OverlappedPipe::open()?;
+    let request = SearchRequest::FolderSize { path: path_str };
+    pipe.write_all(&encode_message(&request)?, timeout, &is_cancelled)?;
+    let response: SearchResponse = pipe
+        .read_message(timeout, DEFAULT_MAX_RESPONSE_PAYLOAD, &is_cancelled)?
+        .ok_or_else(|| "cancelled".to_string())?;
+    response.validate()?;
 
-    let result = (|| {
-        let request = SearchRequest::FolderSize { path: path_str };
-        write_message(pipe, &request)?;
-        let response = read_validated_response(pipe, FOLDER_SIZE_TIMEOUT_MS)?;
-
-        match response {
-            SearchResponse::FolderSize {
-                total_size,
-                file_count,
-                folder_count,
-                ..
-            } => Ok((total_size, file_count, folder_count)),
-            SearchResponse::Error(e) => Err(e),
-            _ => Err("Unexpected response type".into()),
-        }
-    })();
-
-    unsafe {
-        let _ = CloseHandle(pipe);
+    match response {
+        SearchResponse::FolderSize {
+            total_size,
+            file_count,
+            folder_count,
+            ..
+        } => Ok((total_size, file_count, folder_count)),
+        SearchResponse::Error(e) => Err(e),
+        _ => Err("Unexpected response type".into()),
     }
-
-    result
 }
 
 /// Request a full-volume snapshot for disk usage analysis from the search
@@ -299,6 +303,12 @@ pub fn drive_health(drive_letter: char, background: bool) -> Result<DriveHealthS
 }
 
 fn open_pipe() -> Result<HANDLE, String> {
+    open_pipe_with(0)
+}
+
+/// `open_pipe` with `extra_flags` (such as `FILE_FLAG_OVERLAPPED`) added to
+/// the connection's file flags.
+fn open_pipe_with(extra_flags: u32) -> Result<HANDLE, String> {
     let pipe_name_wide: Vec<u16> = PIPE_NAME.encode_utf16().chain(std::iter::once(0)).collect();
 
     // Only retry on PIPE_BUSY (service alive but all instances occupied).
@@ -326,7 +336,7 @@ fn open_pipe() -> Result<HANDLE, String> {
                 FILE_SHARE_NONE,
                 None,
                 OPEN_EXISTING,
-                FILE_FLAGS_AND_ATTRIBUTES(FILE_FLAGS),
+                FILE_FLAGS_AND_ATTRIBUTES(FILE_FLAGS | extra_flags),
                 None,
             ) {
                 Ok(handle) => {

@@ -56,12 +56,24 @@ impl IconLoader {
             egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], pixels),
             egui::TextureOptions::LINEAR,
         );
+        self.native_folder_icon_texture = Some(texture.clone());
+        self.set_folder_texture(texture);
+    }
+
+    /// Replaces the list folder texture (an icon pack's folder) and keeps the
+    /// composed one for areas without the pack.
+    pub fn set_folder_texture(&mut self, texture: egui::TextureHandle) {
         self.folder_icon_texture = Some(texture);
     }
 
-    /// Gets the folder icon texture (pre-set at init via `set_folder_icon`).
+    /// Folder texture for list items (pre-set at init via `set_folder_icon`).
     pub fn folder_icon(&self) -> Option<&egui::TextureHandle> {
         self.folder_icon_texture.as_ref()
+    }
+
+    /// Composed folder texture, whatever the list items use.
+    pub fn native_folder_icon(&self) -> Option<&egui::TextureHandle> {
+        self.native_folder_icon_texture.as_ref()
     }
 
     /// Gets or loads a Windows shell icon for a file path with default size (Large).
@@ -80,6 +92,21 @@ impl IconLoader {
     /// `allow_blocking`: If false, returns None for operations that require disk access.
     /// If true, will attempt blocking extraction (suitable for preview panel).
     pub fn get_or_load_icon_sized(
+        &mut self,
+        ctx: &egui::Context,
+        path: &Path,
+        size: IconSize,
+        is_folder: bool,
+        allow_blocking: bool,
+    ) -> Option<egui::TextureHandle> {
+        if let Some(texture) = crate::ui::icon_pack::file_texture(ctx, path, is_folder, size) {
+            return Some(texture);
+        }
+        self.get_or_load_shell_icon_sized(ctx, path, size, is_folder, allow_blocking)
+    }
+
+    /// Windows shell icon for a path, whatever icon pack is selected.
+    pub(super) fn get_or_load_shell_icon_sized(
         &mut self,
         ctx: &egui::Context,
         path: &Path,

@@ -126,11 +126,8 @@ fn handle_with_confirmation(
         })
     };
     let completed = if permanently {
-        for path in &paths {
-            if operation.progress.is_cancelled() {
-                break;
-            }
-            if let Err(error) = permanent::delete_with_observer(path, operation, &observer) {
+        for result in permanent::delete_all(&paths, operation, &observer) {
+            if let Err(error) = result {
                 if error.kind() != std::io::ErrorKind::Interrupted {
                     progress.failed();
                 }
@@ -138,7 +135,14 @@ fn handle_with_confirmation(
         }
         !operation.progress.is_cancelled()
     } else {
-        recycling::run(&paths, hwnd, operation, observer, &confirm)
+        recycling::run(
+            &paths,
+            hwnd,
+            operation,
+            observer,
+            &confirm,
+            runtime.direct_recycle.load(Ordering::Relaxed),
+        )
     };
     removed.lock().unwrap_or_else(|e| e.into_inner()).flush();
     progress.set_current(None);
