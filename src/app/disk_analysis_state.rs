@@ -804,7 +804,7 @@ fn worker_loop(
                 Err(error)
                     if !is_cancelled()
                         && error == mtt_search_protocol::DISK_ANALYSIS_REFRESHING_ERROR
-                        && started.elapsed() < Duration::from_secs(10) =>
+                        && started.elapsed() < Duration::from_secs(140) =>
                 {
                     std::thread::sleep(Duration::from_millis(250));
                 }
