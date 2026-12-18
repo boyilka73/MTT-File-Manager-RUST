@@ -173,15 +173,18 @@ pub(crate) fn render_svg_to_image(
 
     // Apply color tint
     if !preserve_colors {
-        // Monochrome: replace ALL pixel colors with target color
+        // Monochrome: replace ALL pixel colors with target color.
+        // ColorImage is premultiplied alpha, so RGB must be scaled by alpha.
         let pixels = pixmap.data_mut();
         for chunk in pixels.as_chunks_mut::<4>().0 {
-            let alpha = chunk[3];
+            let alpha = ((chunk[3] as u32 * color[3] as u32) / 255) as u8;
             if alpha > 0 {
-                chunk[0] = color[0];
-                chunk[1] = color[1];
-                chunk[2] = color[2];
-                chunk[3] = ((alpha as u32 * color[3] as u32) / 255) as u8;
+                chunk[0] = ((color[0] as u32 * alpha as u32) / 255) as u8;
+                chunk[1] = ((color[1] as u32 * alpha as u32) / 255) as u8;
+                chunk[2] = ((color[2] as u32 * alpha as u32) / 255) as u8;
+                chunk[3] = alpha;
+            } else {
+                chunk.copy_from_slice(&[0, 0, 0, 0]);
             }
         }
     } else {
@@ -195,9 +198,9 @@ pub(crate) fn render_svg_to_image(
                 // Accent blue (#7AB8FF) pixels have significant RGB values.
                 let rgb_sum = chunk[0] as u32 + chunk[1] as u32 + chunk[2] as u32;
                 if rgb_sum < (alpha as u32) / 2 {
-                    chunk[0] = color[0];
-                    chunk[1] = color[1];
-                    chunk[2] = color[2];
+                    chunk[0] = ((color[0] as u32 * alpha as u32) / 255) as u8;
+                    chunk[1] = ((color[1] as u32 * alpha as u32) / 255) as u8;
+                    chunk[2] = ((color[2] as u32 * alpha as u32) / 255) as u8;
                 }
             }
         }
