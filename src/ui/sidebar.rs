@@ -294,13 +294,13 @@ pub fn render_quick_access(ui: &mut egui::Ui, ctx: &mut SidebarContext) -> Optio
             egui::Align2::LEFT_CENTER,
             t!("sidebar.quick_access"),
             egui::FontId::proportional(10.0),
-            Color32::from_gray(120),
+            crate::ui::theme::secondary_text_color(ui.ctx()),
         );
 
         let toggle_color = if toggle_response.hovered() {
             ui.visuals().text_color()
         } else {
-            Color32::from_gray(140)
+            crate::ui::theme::secondary_text_color(ui.ctx())
         };
         crate::ui::disclosure::paint(
             ui.painter(),
@@ -516,13 +516,13 @@ pub fn render_sidebar_drives(
                 egui::Align2::LEFT_CENTER,
                 title,
                 egui::FontId::proportional(10.0),
-                Color32::from_gray(120),
+                crate::ui::theme::secondary_text_color(ui.ctx()),
             );
 
             let toggle_color = if toggle_response.hovered() {
                 ui.visuals().text_color()
             } else {
-                Color32::from_gray(140)
+                crate::ui::theme::secondary_text_color(ui.ctx())
             };
             crate::ui::disclosure::paint(
                 ui.painter(),
